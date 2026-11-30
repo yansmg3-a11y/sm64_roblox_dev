@@ -1,4 +1,4 @@
-shared.M64Build = "20261130-5" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261130-6" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -5857,7 +5857,10 @@ local function main(character, mode)
                         if vs.X < 2 or vs.Y < 2 then return end
                         local tv = math.tan(math.rad(cam.FieldOfView) / 2)
                         local th = tv * vs.X / vs.Y
-                        local D = math.clamp(4200 / (2.06 * math.max(tv, th)), 300, SKY_DIST)
+                        -- Roblox stops drawing sky pieces that are too far from the camera (on phones about 1500 studs), so every piece is
+                        -- kept at the SAME distance: pieces near the screen edges are slid toward the camera and shrunk by the same amount,
+                        -- which looks exactly the same on screen but keeps them all inside the drawing distance
+                        local D = math.clamp(tonumber(opts.skyDist) or 1100, 300, SKY_DIST)
                         local W, H = 2 * D * th * 1.03, 2 * D * tv * 1.03 -- whole sky size in studs (a little bigger than the screen)
                         local cols, rows = math.max(1, math.ceil(W / SKY_CELL)), math.max(1, math.ceil(H / SKY_CELL))
                         local cw, ch = W / cols, H / rows -- one piece, in studs
@@ -5888,8 +5891,9 @@ local function main(character, mode)
                                 local ox, oy = math.floor((q - 1) * pw) - 2, math.floor((r - 1) * ph) - 2 -- top-left of this piece on the full sky picture
                                 local cx = -W / 2 + (ox + cvx / 2) * spx
                                 local cy = H / 2 - (oy + cvy / 2) * spy
-                                c.part.Size = Vector3.new(cvx * spx, cvy * spy, 0.05)
-                                c.part.CFrame = camCF * CFrame.new(cx, cy, -D) * CFrame.Angles(0, math.pi, 0)
+                                local ks = D / math.sqrt(cx * cx + cy * cy + D * D)
+                                c.part.Size = Vector3.new(cvx * spx * ks, cvy * spy * ks, 0.05)
+                                c.part.CFrame = camCF * CFrame.new(cx * ks, cy * ks, -D * ks) * CFrame.Angles(0, math.pi, 0)
                                 local cv = Vector2.new(cvx, cvy)
                                 if c.canvas ~= cv then c.canvas = cv; c.gui.CanvasSize = cv end
                                 c.view.Size = UDim2.fromOffset(math.ceil(vs.X) + 8, math.ceil(vs.Y) + 8)
@@ -7344,6 +7348,7 @@ local function main(character, mode)
                 { "Shadow", function() return opts.shadow end, function() opts.shadow = not opts.shadow end },
                 { "2D Skybox", function() return opts.sky2d ~= false end, function() opts.sky2d = not (opts.sky2d ~= false) end, nil, function() return "2D Skybox " .. ((opts.sky2d ~= false) and "ON" or "off") end },
                 { "  Sky Style", function() return (opts.skyMode or "flat") == "inf" end, function() opts.skyMode = ((opts.skyMode or "flat") == "inf") and "flat" or "inf" end, nil, function() return ((opts.skyMode or "flat") == "inf") and "Sky Style:  INFINITE  (Roblox skybox, always behind everything)" or "Sky Style:  FLAT N64 PANEL  (very far, scrolls flat like the N64)" end },
+                { "  Sky Distance", function() return true end, function() local v = { 600, 1100, 1400 }; local cur = tonumber(opts.skyDist) or 1100; local i = 1; for k, x in ipairs(v) do if x == cur then i = k end end; opts.skyDist = v[i % #v + 1] end, nil, function() local d = tonumber(opts.skyDist) or 1100; return "Sky Distance:  " .. d .. " studs  (" .. ((d <= 600) and "near: safest" or ((d >= 1400) and "far: may vanish on phones" or "normal")) .. ")" end },
                 { "Side Bars", function() return (opts.sideBars or "edge") ~= "off" end, function() local m = opts.sideBars or "edge"; opts.sideBars = (m == "edge") and "43" or ((m == "43") and "off" or "edge") end, nil, function() local m = opts.sideBars or "edge"; return (m == "edge") and "Side Bars:  THIN  (hide the screen edges)" or ((m == "43") and "Side Bars:  4:3  (N64 picture)" or "Side Bars:  OFF") end },
                 { "  SM64 Side Bars", function() return opts.sideBarsSM64 == true end, function() opts.sideBarsSM64 = not (opts.sideBarsSM64 == true) end, nil, function() return "SM64 Side Bars " .. ((opts.sideBarsSM64 == true) and "ON  (blue, gold edge, power stars)" or "off  (plain black)") end },
                 { "SM64 Textures (test)", function() return opts.sm64tex == true end, function() opts.sm64tex = not (opts.sm64tex == true); if shared.M64TexApply then shared.M64TexApply() end end, nil, function() return "SM64 Textures (test) " .. ((opts.sm64tex == true) and "ON" or "off") end },
