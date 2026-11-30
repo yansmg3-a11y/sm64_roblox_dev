@@ -1,4 +1,4 @@
-shared.M64Build = "20261130-14" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261130-15" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2023,6 +2023,160 @@ local function main(character, mode)
         piece[name] = part
     end
     _M.groundAdj = -EASY.LowerModel
+    -- ALWAYS-BRIGHT FACE PARTS (classic Mario and Luigi): the eyes, the hair / sideburns / mustache, the overall buttons and the emblem on
+    -- the cap are painted into Mario's one body texture, so the night made them dark like everything else. Here a see-through copy of just
+    -- those pictures sits on top of the body and ignores the lights (it glows by its own picture), so in the dark they look exactly
+    -- like in daylight. The blinking eyes are followed live. ALWAYS ON. Pick the method with shared.M64LitMode BEFORE running:
+    --   "sa" (default) = see-through material + glow     "neon" = Neon material      (the other skins keep their old look)
+    if not (PK.smgyan or PK.kit or PK.stant) and CFG.TextureId == "" then
+        pcall(function()
+            local srcOf = function() local c = _M.textureContent; return c and c.Object end
+            local srcImg = srcOf()
+            if not srcImg then return end
+            local AS = _M.AssetService
+            local mode = tostring(shared.M64LitMode or "sa")
+            local RECTS = { { 16, 16, 31, 31 }, { 82, 15, 29, 30 }, { 128, 0, 64, 64 }, { 207, 20, 34, 28 }, { 16, 80, 31, 31 } } -- button, cap emblem, eyes, hair, mustache
+            local EYES = 3
+            -- which pieces carry one of those pictures (looked up from the mesh UVs)
+            local function hits(mp)
+                local ref = CFG.MeshRef[mp]
+                if not (ref and ref.em and ref.faces) then return false end
+                for _, f in ipairs(ref.faces) do
+                    for _, id in ipairs(f[2]) do
+                        local ok, uv = pcall(function() return ref.em:GetUV(id) end)
+                        if ok and uv then
+                            for _, ty in ipairs({ uv.Y * 256, (1 - uv.Y) * 256 }) do
+                                for _, r in ipairs(RECTS) do
+                                    if uv.X * 256 >= r[1] and uv.X * 256 <= r[1] + r[3] and ty >= r[2] and ty <= r[2] + r[4] then return true end
+                                end
+                            end
+                        end
+                    end
+                end
+                return false
+            end
+            -- glow picture: the same pixels, but everything that is just the background of its little picture is see-through
+            local glowImg, glowContent
+            local lastStr = {}
+            local function newGlow()
+                glowImg = AS:CreateEditableImage({ Size = srcImg.Size })
+                glowContent = Content.fromObject(glowImg)
+                if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = glowImg end
+                table.clear(lastStr)
+            end
+            newGlow()
+            local function cut(buf, w, h)
+                local out = buffer.create(w * h * 4)
+                buffer.copy(out, 0, buf, 0, w * h * 4)
+                local br, bg, bb = buffer.readu8(buf, 0), buffer.readu8(buf, 1), buffer.readu8(buf, 2)
+                local ext, q, qh = {}, {}, 1
+                local function isBg(i)
+                    local o = i * 4
+                    return math.abs(buffer.readu8(buf, o) - br) + math.abs(buffer.readu8(buf, o + 1) - bg) + math.abs(buffer.readu8(buf, o + 2) - bb) <= 24
+                end
+                local function push(x, y)
+                    local i = y * w + x
+                    if not ext[i] and isBg(i) then ext[i] = true; q[#q + 1] = i end
+                end
+                for x = 0, w - 1 do push(x, 0); push(x, h - 1) end
+                for y = 0, h - 1 do push(0, y); push(w - 1, y) end
+                while qh <= #q do
+                    local i = q[qh]; qh += 1
+                    local x, y = i % w, i // w
+                    if x > 0 then push(x - 1, y) end
+                    if x < w - 1 then push(x + 1, y) end
+                    if y > 0 then push(x, y - 1) end
+                    if y < h - 1 then push(x, y + 1) end
+                end
+                for i = 0, w * h - 1 do
+                    buffer.writeu8(out, i * 4 + 3, ext[i] and 0 or 255)
+                end
+                return out
+            end
+            local function refresh(onlyEyes)
+                local k = math.floor(srcImg.Size.X / 256 + 0.5)
+                for idx, r in ipairs(RECTS) do
+                    if (not onlyEyes) or idx == EYES then
+                        local pos, size = Vector2.new(r[1] * k, r[2] * k), Vector2.new(r[3] * k, r[4] * k)
+                        local ok, buf = pcall(function() return srcImg:ReadPixelsBuffer(pos, size) end)
+                        if ok and buf then
+                            local s = buffer.tostring(buf)
+                            if lastStr[idx] ~= s then
+                                lastStr[idx] = s
+                                pcall(function() glowImg:WritePixelsBuffer(pos, size, cut(buf, size.X, size.Y)) end)
+                            end
+                        end
+                    end
+                end
+            end
+            refresh(false)
+            -- white picture = "glow everywhere" (for the "sa" method)
+            local mask
+            pcall(function()
+                local mi = AS:CreateEditableImage({ Size = Vector2.new(2, 2) })
+                local mb = buffer.create(16); buffer.fill(mb, 0, 255, 16)
+                mi:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), mb)
+                if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = mi end
+                mask = Content.fromObject(mi)
+            end)
+            local copies = {} -- { ov = glow part, mp = body piece }
+            local function style(ov)
+                for _, c in ipairs(ov:GetChildren()) do c:Destroy() end
+                if mode == "neon" then
+                    ov.Material = Enum.Material.Neon
+                    ov.TextureContent = glowContent
+                else
+                    local sa = Instance.new("SurfaceAppearance")
+                    sa.AlphaMode = Enum.AlphaMode.Transparency
+                    sa.ColorMapContent = glowContent
+                    pcall(function() if mask then sa.EmissiveMaskContent = mask end end)
+                    pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
+                    pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
+                    sa.Parent = ov
+                end
+            end
+            for _, name in ipairs(ROT) do
+                local mp = piece[name]
+                if mp and mp:IsA("MeshPart") and hits(mp) then
+                    local ov = mp:Clone()
+                    ov.Name = "M64_Glow_" .. name
+                    for _, c in ipairs(ov:GetChildren()) do c:Destroy() end
+                    ov.Anchored = false; ov.CanCollide = false; ov.CanQuery = false; ov.CanTouch = false; ov.Massless = true; ov.CastShadow = false
+                    ov.Size = mp.Size * 1.01
+                    ov.CFrame = mp.CFrame
+                    pcall(function() ov.TextureContent = Content.none end)
+                    style(ov)
+                    local w = Instance.new("Weld")
+                    w.Part0 = mp; w.Part1 = ov; w.C0 = CFrame.new(); w.Parent = ov
+                    ov.Parent = marioModel
+                    copies[#copies + 1] = { ov = ov, mp = mp }
+                end
+            end
+            -- keep it in step: blinking eyes, the texture being rebuilt, Metal Mario / hidden Mario (copies hide)
+            task.spawn(function()
+                while marioModel.Parent do
+                    pcall(function()
+                        local now = srcOf()
+                        if now and now ~= srcImg then
+                            srcImg = now
+                            newGlow()
+                            refresh(false)
+                            for _, c in ipairs(copies) do style(c.ov) end
+                        else
+                            refresh(true)
+                        end
+                        for _, c in ipairs(copies) do
+                            local t = c.mp.TextureContent
+                            local same = false
+                            pcall(function() same = (t.Object == srcImg) end)
+                            c.ov.Transparency = ((c.mp.Transparency > 0.5) or not same) and 1 or 0
+                        end
+                    end)
+                    task.wait(0.1)
+                end
+            end)
+        end)
+    end
     -- SMGyan: one texture picture (4x bigger, crisp pixels) shared by all his pieces; the face is redrawn into it when his expression changes
     if PK.smgyan and _M.SMG then
         local SM = _M.SMG
@@ -2852,75 +3006,31 @@ local function main(character, mode)
                 if _M.menuToggle then _M.menuToggle() end
             end
     end)
-    -- LIGHT-PROOF SEE-THROUGH LAYERS (eyes, hair, buttons, the M on the cap...). ALWAYS ON: they look the same in daylight, at night,
-    -- in the shade and in a pitch-dark room. Works on every Mario on your screen. Three ways to do it (pick with shared.M64LitMode
-    -- BEFORE running the script; the default is "neon"):
-    --   "neon"  = the layer becomes a Neon part (Neon ignores all light and darkness) showing the same picture.
-    --   "light" = a small white light sits on every layer, so it is lit even in the dark (the body next to it gets a bit lighter too).
-    --   "glow"  = the layer's emissive map (does not work on every device).
+    -- SEE-THROUGH LAYERS of the other skins (hair / eyes / face): full colour, no shade, plus the glow map where the device supports it.
     do
         pcall(function() if shared.M64LitStop then shared.M64LitStop() end end)
-        local mode = tostring(shared.M64LitMode or "neon")
-        local layers = {} -- SurfaceAppearance -> { part, saved material, picture connection, light }
-        local alive = true
-        local conns = {}
-        local maskContent
-        if mode == "glow" then
-            pcall(function()
-                local AS = _M.AssetService or game:GetService("AssetService")
-                local img = AS:CreateEditableImage({ Size = Vector2.new(2, 2) })
-                local b = buffer.create(2 * 2 * 4)
-                buffer.fill(b, 0, 255, 2 * 2 * 4)
-                img:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), b)
-                if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = img end
-                maskContent = Content.fromObject(img)
-            end)
-        end
+        local layers, conns, alive, mask = {}, {}, true, nil
+        pcall(function()
+            local img = (_M.AssetService or game:GetService("AssetService")):CreateEditableImage({ Size = Vector2.new(2, 2) })
+            local b = buffer.create(16); buffer.fill(b, 0, 255, 16)
+            img:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), b)
+            if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = img end
+            mask = Content.fromObject(img)
+        end)
         local function add(o)
             if not (o:IsA("SurfaceAppearance") and o:GetAttribute("M64Lit")) or layers[o] then return end
-            local part = o.Parent
-            if not (part and part:IsA("MeshPart")) then return end
-            local st = { part = part, mat = part.Material }
-            layers[o] = st
-            if mode == "neon" then
-                local function pic() pcall(function() part.TextureContent = o.ColorMapContent end) end
-                pic()
-                st.conn = o:GetPropertyChangedSignal("ColorMapContent"):Connect(pic) -- the face layer swaps its picture
-                pcall(function() part.Material = Enum.Material.Neon end)
-                pcall(function() part.CastShadow = false end)
-                o.Parent = nil -- the plain picture + Neon replaces the lit see-through material
-            elseif mode == "light" then
-                pcall(function() o.Color = Color3.new(1, 1, 1) end)
-                local l = Instance.new("PointLight")
-                l.Name = "M64LayerLight"
-                l.Color = Color3.new(1, 1, 1); l.Brightness = 4; l.Range = 5; l.Shadows = false
-                l.Parent = part
-                st.light = l
-            else
-                pcall(function() o.Color = Color3.new(1, 1, 1) end)
-                if maskContent then pcall(function() o.EmissiveMaskContent = maskContent end) end
-                pcall(function() o.EmissiveTint = Color3.new(1, 1, 1) end)
-                pcall(function() o.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
-            end
+            layers[o] = true
+            pcall(function() o.Color = Color3.new(1, 1, 1) end)
+            if mask then pcall(function() o.EmissiveMaskContent = mask end) end
+            pcall(function() o.EmissiveTint = Color3.new(1, 1, 1) end)
+            pcall(function() o.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
         end
         pcall(function() for _, o in ipairs(workspace:GetDescendants()) do pcall(add, o) end end)
         conns[1] = workspace.DescendantAdded:Connect(function(o) pcall(add, o) end)
         shared.M64LitStop = function()
             alive = false
             for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-            for sa, st in pairs(layers) do
-                pcall(function()
-                    if st.conn then st.conn:Disconnect() end
-                    if st.light then st.light:Destroy() end
-                    if mode == "neon" then
-                        st.part.Material = st.mat
-                        st.part.TextureContent = Content.none
-                        sa.Parent = st.part
-                    else
-                        sa.EmissiveStrength = 0
-                    end
-                end)
-            end
+            for sa in pairs(layers) do pcall(function() sa.EmissiveStrength = 0 end) end
             table.clear(layers)
             shared.M64LitStop = nil
         end
