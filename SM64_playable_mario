@@ -1,4 +1,4 @@
-shared.M64Build = "20261130-10" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261130-11" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2092,6 +2092,7 @@ local function main(character, mode)
                                     local sa = Instance.new("SurfaceAppearance")
                                     sa.AlphaMode = Enum.AlphaMode.Transparency
                                     sa.ColorMapContent = SM.content
+                                    sa:SetAttribute("M64Lit", true) -- gets darkened in the shade like the body (see M64LitLayers)
                                     sa.Parent = ep
                                 end)
                             else
@@ -2851,6 +2852,88 @@ local function main(character, mode)
                 if _M.menuToggle then _M.menuToggle() end
             end
     end)
+    -- SHADE FOR THE SEE-THROUGH LAYERS (eyes, hair, buttons...). Those layers use a see-through material, and Roblox never puts
+    -- shadows on see-through things, so in the shade (under a roof, in a dark room, behind a wall) the body went dark but the eyes,
+    -- hair and buttons stayed fully bright, like they were glowing. Now each layer checks if the sun is blocked and gets the same
+    -- darkness the body gets. The pictures themselves are not changed. Works on every Mario on your screen (yours and other players').
+    do
+        pcall(function() if shared.M64LitStop then shared.M64LitStop() end end)
+        local Lt = game:GetService("Lighting")
+        local layers = {} -- SurfaceAppearance -> current shade (1 = full light)
+        local alive = true
+        local conns = {}
+        local function add(o)
+            if o:IsA("SurfaceAppearance") and o:GetAttribute("M64Lit") then layers[o] = layers[o] or 1 end
+        end
+        pcall(function() for _, o in ipairs(workspace:GetDescendants()) do add(o) end end)
+        conns[1] = workspace.DescendantAdded:Connect(add)
+        shared.M64LitStop = function()
+            alive = false
+            for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+            for sa in pairs(layers) do pcall(function() sa.Color = Color3.new(1, 1, 1) end) end
+            table.clear(layers)
+            shared.M64LitStop = nil
+        end
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        local function shadeLevel()
+            -- how dark the body gets in the shade: only the ambient light is left (brighter ambient = lighter shade)
+            local a = Lt.OutdoorAmbient
+            local amb = (a.R + a.G + a.B) / 3
+            local a2 = Lt.Ambient
+            amb = math.max(amb, (a2.R + a2.G + a2.B) / 3 * 0.8)
+            return math.clamp(0.22 + amb * 0.75, 0.25, 0.85)
+        end
+        local function blocked(pos, model)
+            local dir = Lt:GetSunDirection()
+            if dir.Y < 0 then dir = Lt:GetMoonDirection() end
+            if dir.Y < -0.05 then return false end -- nothing in the sky to cast a shadow
+            local ex = { model }
+            local lc = player.Character
+            if lc then ex[#ex + 1] = lc end
+            local from = pos + dir * 0.2
+            for _ = 1, 4 do
+                rp.FilterDescendantsInstances = ex
+                local r = workspace:Raycast(from, dir * 800, rp)
+                if not r then return false end
+                local h = r.Instance
+                if h:IsA("BasePart") and (h.Transparency < 0.6) and h.CastShadow then return true end
+                ex[#ex + 1] = h -- see-through or no-shadow parts do not make shade
+                from = r.Position + dir * 0.05
+            end
+            return false
+        end
+        task.spawn(function()
+            while alive do
+                local ok = pcall(function()
+                    local shadowsOn = Lt.GlobalShadows
+                    local dark = shadeLevel()
+                    local doneModel = {}
+                    for sa, cur in pairs(layers) do
+                        local part = sa.Parent
+                        if not sa.Parent or not sa:IsDescendantOf(workspace) then
+                            if not sa:IsDescendantOf(game) then layers[sa] = nil end
+                        elseif part:IsA("BasePart") then
+                            local model = part:FindFirstAncestorOfClass("Model") or part
+                            local want = 1
+                            if shadowsOn then
+                                local b = doneModel[model] -- one check per Mario (all his layers share it)
+                                if b == nil then b = blocked(part.Position, model); doneModel[model] = b end
+                                if b then want = dark end
+                            end
+                            local nv = cur + (want - cur) * 0.5
+                            if math.abs(nv - want) < 0.01 then nv = want end
+                            if nv ~= cur then
+                                layers[sa] = nv
+                                pcall(function() sa.Color = Color3.new(nv, nv, nv) end)
+                            end
+                        end
+                    end
+                end)
+                task.wait(0.1)
+            end
+        end)
+    end
     -- CONTROLLER: B / X (attack), Y (grab) and R1 (wave) belong to Mario. The game's own bindings on those buttons (for example an
     -- Emotes menu) are blocked while Mario is playing, so punching someone no longer opens the game's emotes. Mario still gets the press.
     do
@@ -8798,6 +8881,7 @@ local function main(character, mode)
                         local sa = Instance.new("SurfaceAppearance")
                         sa.Name = "M64StantFaceSA"
                         sa.AlphaMode = Enum.AlphaMode.Transparency
+                        sa:SetAttribute("M64Lit", true)
                         local w = Instance.new("Weld")
                         w.Part0 = headP; w.Part1 = mp; w.C0 = CFrame.new(); w.Parent = mp
 
