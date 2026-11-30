@@ -1,4 +1,4 @@
-shared.M64Build = "20261130-12" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261130-13" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2858,28 +2858,38 @@ local function main(character, mode)
     -- are not changed. Works on every Mario on your screen (yours and other players'). Strength: shared.M64LitGlow (default 1).
     do
         pcall(function() if shared.M64LitStop then shared.M64LitStop() end end)
-        local layers = {} -- SurfaceAppearance -> its change connection
+        local layers = {} -- SurfaceAppearance -> true
         local alive = true
         local conns = {}
+        -- the glow mask: a plain white picture = "glow everywhere". The see-through shape still comes from the layer's own picture.
+        local maskContent
+        pcall(function()
+            local AS = _M.AssetService or game:GetService("AssetService")
+            local img = AS:CreateEditableImage({ Size = Vector2.new(2, 2) })
+            local b = buffer.create(2 * 2 * 4)
+            buffer.fill(b, 0, 255, 2 * 2 * 4)
+            img:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), b)
+            if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = img end
+            maskContent = Content.fromObject(img)
+        end)
         local function glow(sa)
             if not alive then return end
             pcall(function() sa.Color = Color3.new(1, 1, 1) end)
-            pcall(function() sa.EmissiveMaskContent = sa.ColorMapContent end) -- the picture's own see-through shape = where it glows
+            if maskContent then pcall(function() sa.EmissiveMaskContent = maskContent end) end
             pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
             pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
         end
         local function add(o)
             if not (o:IsA("SurfaceAppearance") and o:GetAttribute("M64Lit")) or layers[o] then return end
+            layers[o] = true
             glow(o)
-            layers[o] = o:GetPropertyChangedSignal("ColorMapContent"):Connect(function() glow(o) end) -- face layer swaps its picture
         end
         pcall(function() for _, o in ipairs(workspace:GetDescendants()) do add(o) end end)
         conns[1] = workspace.DescendantAdded:Connect(function(o) pcall(add, o) end)
         shared.M64LitStop = function()
             alive = false
             for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-            for sa, c in pairs(layers) do
-                pcall(function() c:Disconnect() end)
+            for sa in pairs(layers) do
                 pcall(function() sa.EmissiveStrength = 0 end)
             end
             table.clear(layers)
