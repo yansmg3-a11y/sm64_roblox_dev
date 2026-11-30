@@ -1,4 +1,4 @@
-shared.M64Build = "20261130-7" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261130-8" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2851,6 +2851,41 @@ local function main(character, mode)
                 if _M.menuToggle then _M.menuToggle() end
             end
     end)
+    -- CONTROLLER: B / X (attack), Y (grab) and R1 (wave) belong to Mario. The game's own bindings on those buttons (for example an
+    -- Emotes menu) are blocked while Mario is playing, so punching someone no longer opens the game's emotes. Mario still gets the press.
+    do
+        local CASp = game:GetService("ContextActionService")
+        local GSp = game:GetService("GuiService")
+        pcall(function()
+            CASp:BindActionAtPriority("M64PadOwn", function()
+                if PK.killed or PK.puppet or _M.menuBlock or GSp.SelectedObject ~= nil then return Enum.ContextActionResult.Pass end
+                return Enum.ContextActionResult.Sink
+            end, false, 3000, Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonX, Enum.KeyCode.ButtonY, Enum.KeyCode.ButtonR1)
+        end)
+    end
+    -- CONTROLLER ON A PHONE / TABLET: the SM64 touch buttons hide while you play with the controller and come back when you touch the screen
+    do
+        local function isPad(t) return t ~= nil and string.sub(t.Name, 1, 7) == "Gamepad" end
+        local padOn = isPad(UIS:GetLastInputType())
+        local function applyPad()
+            local pg = player:FindFirstChildOfClass("PlayerGui")
+            if not pg then return end
+            for _, n in ipairs({ "MarioControls", "MarioControlsTop" }) do
+                local g = pg:FindFirstChild(n)
+                if g and g:IsA("ScreenGui") and g.Enabled == padOn then g.Enabled = not padOn end
+            end
+        end
+        _M.padOnTouch = function() return padOn end
+        UIS.LastInputTypeChanged:Connect(function(t)
+            if isPad(t) then padOn = true
+            elseif t == Enum.UserInputType.Touch then padOn = false
+            else return end
+            pcall(applyPad)
+        end)
+        task.spawn(function()
+            while not PK.killed do pcall(applyPad); task.wait(0.5) end
+        end)
+    end
     local function isZ(k) return k == Enum.KeyCode.ButtonL2 or k == Enum.KeyCode.ButtonR2 or k == Enum.KeyCode.ButtonL1 end
     UIS.InputBegan:Connect(function(input, gpe)
             local onPad = string.sub(input.UserInputType.Name, 1, 7) == "Gamepad"
@@ -7566,6 +7601,7 @@ local function main(character, mode)
                             return nil
                         end
                         local UISh = game:GetService("UserInputService")
+                        local GSh = game:GetService("GuiService")
                         task.spawn(function()
                             while hg.Parent do
                                 local on = opts.hud ~= false and not PK.killed
@@ -7579,14 +7615,40 @@ local function main(character, mode)
                                     local wide = math.min(vs.X, w43)
                                     local px = function(x) return math.floor(x0 + x * wide / 320) end
                                     local top = math.floor(15 * u)
-                                    setGroup(LIV, shared.M64Lives or 4, u)
-                                    LIV.f.Position = UDim2.fromOffset(px(22), top)
                                     local coins = stat({ "coin", "cash", "money", "gold", "gem" })
-                                    setGroup(COI, coins or 0, u)
-                                    COI.f.Position = UDim2.fromOffset(px(168), top)
                                     local stars = stat({ "star", "win", "point", "kill" })
-                                    setGroup(STA, stars or 0, u)
-                                    STA.f.Position = UDim2.fromOffset(px(242), top)
+                                    local touchLayout = UISh.TouchEnabled and not UISh.KeyboardEnabled
+                                    if touchLayout then
+                                        -- PHONE: the HUD sits in the Roblox top bar row. Lives start right after the Roblox buttons,
+                                        -- coins and stars go to the top RIGHT, so the middle of the screen (game buttons, power meter) stays free
+                                        local hu = u
+                                        local minX, rowY, rowH = 8, 0, 0
+                                        local okI, r = pcall(function() return GSh.TopbarInset end)
+                                        if okI and r and r.Height > 0 then
+                                            minX, rowY, rowH = r.Min.X + 8, r.Min.Y, r.Height
+                                            hu = math.min(u, rowH * 0.62 / 16)
+                                        else
+                                            rowY, rowH = 4, 16 * u * 1.4
+                                        end
+                                        hu = math.max(hu, 1)
+                                        local s = math.floor(16 * hu)
+                                        top = math.floor(rowY + (rowH - s) / 2)
+                                        setGroup(LIV, shared.M64Lives or 4, hu)
+                                        setGroup(COI, coins or 0, hu)
+                                        setGroup(STA, stars or 0, hu)
+                                        LIV.f.Position = UDim2.fromOffset(math.max(px(22), math.floor(minX)), top)
+                                        local right = math.min(vs.X - 10, x0 + wide - 6)
+                                        local sx = math.floor(right - STA.f.Size.X.Offset)
+                                        STA.f.Position = UDim2.fromOffset(sx, top)
+                                        COI.f.Position = UDim2.fromOffset(math.floor(sx - s * 0.6 - COI.f.Size.X.Offset), top)
+                                    else
+                                        setGroup(LIV, shared.M64Lives or 4, u)
+                                        LIV.f.Position = UDim2.fromOffset(px(22), top)
+                                        setGroup(COI, coins or 0, u)
+                                        COI.f.Position = UDim2.fromOffset(px(168), top)
+                                        setGroup(STA, stars or 0, u)
+                                        STA.f.Position = UDim2.fromOffset(px(242), top)
+                                    end
                                     local s = math.floor(16 * u)
                                     camF.Visible = not UISh.TouchEnabled or UISh.KeyboardEnabled or UISh.GamepadEnabled
                                     camF.Size = UDim2.fromOffset(s * 2, s)
