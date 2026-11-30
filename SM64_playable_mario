@@ -1,4 +1,4 @@
-shared.M64Build = "20261130-4" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261130-5" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -5847,7 +5847,7 @@ local function main(character, mode)
                     local function skyStep()
                         local cam = workspace.CurrentCamera
                         pcall(barsStep, cam)
-                        local mode = (opts.sky2d == false or PK.killed) and "off" or (opts.skyMode or "inf")
+                        local mode = (opts.sky2d == false or PK.killed) and "off" or (opts.skyMode or "flat")
                         if mode ~= "inf" then infOff() end
                         if mode ~= "flat" then skyHide() end
                         if mode == "inf" then infOn() return end
@@ -7343,7 +7343,7 @@ local function main(character, mode)
                 { "Light Follows Cam", function() return opts.lightFollow end, function() opts.lightFollow = not opts.lightFollow; LS.solveClock, LS.solveLat = nil, nil end },
                 { "Shadow", function() return opts.shadow end, function() opts.shadow = not opts.shadow end },
                 { "2D Skybox", function() return opts.sky2d ~= false end, function() opts.sky2d = not (opts.sky2d ~= false) end, nil, function() return "2D Skybox " .. ((opts.sky2d ~= false) and "ON" or "off") end },
-                { "  Sky Style", function() return (opts.skyMode or "inf") == "inf" end, function() opts.skyMode = ((opts.skyMode or "inf") == "inf") and "flat" or "inf" end, nil, function() return ((opts.skyMode or "inf") == "inf") and "Sky Style:  INFINITE  (Roblox skybox, always behind everything)" or "Sky Style:  FLAT N64 PANEL  (very far, scrolls flat like the N64)" end },
+                { "  Sky Style", function() return (opts.skyMode or "flat") == "inf" end, function() opts.skyMode = ((opts.skyMode or "flat") == "inf") and "flat" or "inf" end, nil, function() return ((opts.skyMode or "flat") == "inf") and "Sky Style:  INFINITE  (Roblox skybox, always behind everything)" or "Sky Style:  FLAT N64 PANEL  (very far, scrolls flat like the N64)" end },
                 { "Side Bars", function() return (opts.sideBars or "edge") ~= "off" end, function() local m = opts.sideBars or "edge"; opts.sideBars = (m == "edge") and "43" or ((m == "43") and "off" or "edge") end, nil, function() local m = opts.sideBars or "edge"; return (m == "edge") and "Side Bars:  THIN  (hide the screen edges)" or ((m == "43") and "Side Bars:  4:3  (N64 picture)" or "Side Bars:  OFF") end },
                 { "  SM64 Side Bars", function() return opts.sideBarsSM64 == true end, function() opts.sideBarsSM64 = not (opts.sideBarsSM64 == true) end, nil, function() return "SM64 Side Bars " .. ((opts.sideBarsSM64 == true) and "ON  (blue, gold edge, power stars)" or "off  (plain black)") end },
                 { "SM64 Textures (test)", function() return opts.sm64tex == true end, function() opts.sm64tex = not (opts.sm64tex == true); if shared.M64TexApply then shared.M64TexApply() end end, nil, function() return "SM64 Textures (test) " .. ((opts.sm64tex == true) and "ON" or "off") end },
