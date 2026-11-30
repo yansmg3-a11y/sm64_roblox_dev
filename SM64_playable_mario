@@ -1,4 +1,4 @@
-shared.M64Build = "20261130-1" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261130-3" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -5694,13 +5694,15 @@ local function main(character, mode)
                     if PK.netpeer then return end
                     local SKY_TOP, SKY_BOTTOM, SKY_HORIZON = Color3.fromRGB(71, 71, 255), Color3.fromRGB(19, 121, 203), 0.496
                     local SKY_DIST = 1500
-                    local sky = { part = nil, gui = nil, labels = {}, cur = nil, canvas = nil }
+                    -- the sky is cut into a grid of smaller pieces: one big SurfaceGui panel stopped drawing past a certain size
+                    -- (on phones it only showed a box in the middle of the screen), so no piece is ever bigger than SKY_CELL studs
+                    local SKY_CELL = 600
+                    local sky = { cells = {}, used = 0 }
                     local function skyHide()
-                        if sky.part then sky.part.Parent = nil end
+                        for _, c in ipairs(sky.cells) do c.part.Parent = nil end
+                        sky.used = 0
                     end
-                    local function skyBuild()
-                        if sky.part then return true end
-                        if not EMB64.getImg("sky_water") then return false end
+                    local function skyNewCell()
                         local p = Instance.new("Part")
                         p.Name = "M64Sky2D"
                         p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false; p.Locked = true
@@ -5709,30 +5711,35 @@ local function main(character, mode)
                         local g = Instance.new("SurfaceGui")
                         g.Face = Enum.NormalId.Front
                         g.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-                        g.CanvasSize = Vector2.new(1280, 720)
+                        g.CanvasSize = Vector2.new(100, 100)
                         g.LightInfluence = 0
                         g.AlwaysOnTop = false
+                        g.ClipsDescendants = true
                         pcall(function() g.MaxDistance = 1e9 end)
                         g.Adornee = p
                         g.Parent = p
-                        local bg = Instance.new("Frame")
-                        bg.Size = UDim2.fromScale(1, 1); bg.BorderSizePixel = 0; bg.BackgroundColor3 = SKY_TOP; bg.ClipsDescendants = true; bg.Parent = g
+                        local view = Instance.new("Frame")
+                        view.BorderSizePixel = 0; view.BackgroundColor3 = SKY_TOP; view.Parent = g
                         local low = Instance.new("Frame")
-                        low.BorderSizePixel = 0; low.BackgroundColor3 = SKY_BOTTOM; low.Parent = bg
-                        sky.part, sky.gui, sky.bg, sky.low = p, g, bg, low
-                        return true
+                        low.BorderSizePixel = 0; low.BackgroundColor3 = SKY_BOTTOM; low.Parent = view
+                        local c = { part = p, gui = g, view = view, low = low, labels = {}, cur = nil, canvas = nil }
+                        sky.cells[#sky.cells + 1] = c
+                        return c
                     end
                     local function skyStep()
                         if opts.sky2d == false or PK.killed then skyHide() return end
                         local cam = workspace.CurrentCamera
-                        if not cam or not skyBuild() then return end
-                        if sky.part.Parent ~= fxFolder then sky.part.Parent = fxFolder end
+                        if not cam or not EMB64.getImg("sky_water") then return end
                         local vs = cam.ViewportSize
                         if vs.X < 2 or vs.Y < 2 then return end
-                        local H = 2 * SKY_DIST * math.tan(math.rad(cam.FieldOfView) / 2) * 1.03
-                        sky.part.Size = Vector3.new(H * vs.X / vs.Y, H, 0.05)
-                        sky.part.CFrame = cam.CFrame * CFrame.new(0, 0, -SKY_DIST) * CFrame.Angles(0, math.pi, 0)
-                        if sky.canvas ~= vs then sky.canvas = vs; sky.gui.CanvasSize = Vector2.new(vs.X, vs.Y) end
+                        local tv = math.tan(math.rad(cam.FieldOfView) / 2)
+                        local th = tv * vs.X / vs.Y
+                        local D = math.clamp(1900 / (2.06 * math.max(tv, th)), 120, SKY_DIST)
+                        local W, H = 2 * D * th * 1.03, 2 * D * tv * 1.03 -- whole sky size in studs (a little bigger than the screen)
+                        local cols, rows = math.max(1, math.ceil(W / SKY_CELL)), math.max(1, math.ceil(H / SKY_CELL))
+                        local cw, ch = W / cols, H / rows -- one piece, in studs
+                        local pw, ph = vs.X / cols, vs.Y / rows -- one piece, in screen pixels
+                        local spx, spy = cw / pw, ch / ph -- studs per pixel
                         -- the picture is 90 degrees wide and 90 degrees tall (4 of them make the full circle); it moves flat, with no perspective, like on the N64
                         local ppd = vs.Y / cam.FieldOfView
                         local tile = 90 * ppd
@@ -5745,35 +5752,58 @@ local function main(character, mode)
                         local id = EMB64.getImg("sky_water")
                         local c3 = id and _M.f3(id) or nil
                         local want = c3 or id
-                        for i = 1, n do
-                            local l = sky.labels[i]
-                            if not l then
-                                l = Instance.new("ImageLabel")
-                                l.BackgroundTransparency = 1; l.BorderSizePixel = 0
-                                l.Parent = sky.bg
-                                sky.labels[i] = l
-                                sky.cur = nil
-                            end
-                            l.Visible = true
-                            l.Size = UDim2.fromOffset(math.ceil(tile) + 1, math.ceil(tile))
-                            l.Position = UDim2.fromOffset(math.floor(base + (i - 1) * tile), math.floor(topY))
-                        end
-                        for i = n + 1, #sky.labels do sky.labels[i].Visible = false end
-                        if want and sky.cur ~= want then
-                            sky.cur = want
-                            for _, l in ipairs(sky.labels) do
-                                if c3 then pcall(function() l.ImageContent = c3 end) else l.Image = id end
-                            end
-                        end
                         local lowY = math.floor(topY + tile)
-                        sky.low.Position = UDim2.fromOffset(0, lowY)
-                        sky.low.Size = UDim2.fromOffset(math.ceil(vs.X), math.max(0, math.ceil(vs.Y) - lowY + 2))
+                        local camCF = cam.CFrame
+                        local k = 0
+                        for r = 1, rows do
+                            for q = 1, cols do
+                                k += 1
+                                local c = sky.cells[k] or skyNewCell()
+                                if c.part.Parent ~= fxFolder then c.part.Parent = fxFolder end
+                                -- 2 extra pixels on every side so the pieces overlap a little and no seam shows between them
+                                local cvx, cvy = math.ceil(pw) + 4, math.ceil(ph) + 4
+                                local ox, oy = math.floor((q - 1) * pw) - 2, math.floor((r - 1) * ph) - 2 -- top-left of this piece on the full sky picture
+                                local cx = -W / 2 + (ox + cvx / 2) * spx
+                                local cy = H / 2 - (oy + cvy / 2) * spy
+                                c.part.Size = Vector3.new(cvx * spx, cvy * spy, 0.05)
+                                c.part.CFrame = camCF * CFrame.new(cx, cy, -D) * CFrame.Angles(0, math.pi, 0)
+                                local cv = Vector2.new(cvx, cvy)
+                                if c.canvas ~= cv then c.canvas = cv; c.gui.CanvasSize = cv end
+                                c.view.Size = UDim2.fromOffset(math.ceil(vs.X) + 8, math.ceil(vs.Y) + 8)
+                                c.view.Position = UDim2.fromOffset(-ox, -oy)
+                                for i = 1, n do
+                                    local l = c.labels[i]
+                                    if not l then
+                                        l = Instance.new("ImageLabel")
+                                        l.BackgroundTransparency = 1; l.BorderSizePixel = 0
+                                        l.Parent = c.view
+                                        c.labels[i] = l
+                                        c.cur = nil
+                                    end
+                                    l.Visible = true
+                                    l.Size = UDim2.fromOffset(math.ceil(tile) + 1, math.ceil(tile))
+                                    l.Position = UDim2.fromOffset(math.floor(base + (i - 1) * tile), math.floor(topY))
+                                end
+                                for i = n + 1, #c.labels do c.labels[i].Visible = false end
+                                if want and c.cur ~= want then
+                                    c.cur = want
+                                    for _, l in ipairs(c.labels) do
+                                        if c3 then pcall(function() l.ImageContent = c3 end) else l.Image = id end
+                                    end
+                                end
+                                c.low.Position = UDim2.fromOffset(0, lowY)
+                                c.low.Size = UDim2.fromOffset(math.ceil(vs.X) + 8, math.max(0, math.ceil(vs.Y) - lowY + 8))
+                            end
+                        end
+                        for i = k + 1, #sky.cells do sky.cells[i].part.Parent = nil end
+                        sky.used = k
                     end
                     pcall(function() RunService:UnbindFromRenderStep("M64Sky2D") end)
                     RunService:BindToRenderStep("M64Sky2D", Enum.RenderPriority.Camera.Value + 3, skyStep)
                     fxTrack({ Disconnect = function()
                         pcall(function() RunService:UnbindFromRenderStep("M64Sky2D") end)
-                        pcall(function() if sky.part then sky.part:Destroy() end end)
+                        for _, c in ipairs(sky.cells) do pcall(function() c.part:Destroy() end) end
+                        table.clear(sky.cells)
                     end })
 
                     -- SM64 TEXTURES (testing): grass parts and grass terrain get the castle-grounds grass picture. More pictures can be added to TEXMAP.
