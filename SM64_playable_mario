@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-6" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-7" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -4999,7 +4999,7 @@ local function main(character, mode)
         end
         if _M.SP.pending then
             _M.SP.pending = false
-            if (shared.M64Opts or {}).spawnAnim ~= false and humanoid.Health > 0 then
+            if (shared.M64Opts or {}).spawnAnim ~= false and (shared.M64Opts or {}).pipeSpawn == false and humanoid.Health > 0 then -- (with Pipe spawn on, the pipe is the spawn)
                 local H = CFG.ModelHeight
                 local up = H * _M.SP.height
                 local hit = workspace:Raycast(root.Position, Vector3.new(0, up + H, 0), rayParams)
@@ -6112,6 +6112,7 @@ local function main(character, mode)
                     img_hud_d4 = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABfklEQVR42tVXLZODMBBdbiqQSGRlJTISiazsTzhZWVlZeRJZebISGYlEVlZWRq7ribxkhr1Q6FQ0idkhCQnv7dsPMnpzMPcPIiLSyk5crMlbypa8/0UfHtnbyGsgH7CQw1Z41M/vSI8Bj1wB+V0gd9ZY84P1w8Rd6TDgkVdAzmHktxuCwTxHHg0Dq3nknUV+bsYLhbBi/mASyQOrxTtbOLUUvndRsIZxEjH0ICLKTaoa8L5vd2HkUPuADFhV4oCtNf3ZMqFizQPzGtAmqPYOyOsjKDE83oDpzQbP11Rqgff9sQnm+qG11vmUme3+Ux5kwEUHIzoMtLJGdESsASMyHRBVNRD9ojaYIZwRHQPs+wK7HYy4/iEeDfDFxiv1AgFN1HtZDSUDZfic6x5MDrFpoEfmUvuxev8hlwxQGGnXhC8so88DmqCFmaFO4+5X9gOd8iUhsWpYL+wTeQem7uFuuFj4AQl1RFOjEP3B92tMJvxvuLUa6LXQkHntzI8z8AdFnXBYpJSGiQAAAABJRU5ErkJggg==",
                     img_hud_d6 = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABkUlEQVR42tVWoXaEMBAc+iqQyEoksvIkEsknVCIrK08ikZVI5EnkyciTfEJkJO4qdpO+LIGjrWiI2Zdkk5eZnd1Ngl+M2Ux3AIBpaOF2Jcsm7ZDsvesJ/zyef4RcK0LeFLRw4Y3UtyNwB4AKj5k4BgPzzDGvGbnijRfhmLEk9P4HxM2Ai7kqGZpALmLfMTMfOFAWJNuxL4iBcuIF4fAH5HFrwMX+8+QjT321uzmPlvPfbjdHqAPBF84TIcE7fAaylVtkPTBcEQey9QYTcTGwiL0SyLkOKGP9yZZcIFELbbDfrSN7CjARGQOKY98KJAJ5qf1zA6u/bsO9wWpIn8nm5vt8HAw45La/a58BdQkjX2ZPRfdcx2CvsFazVnIgiawSmnClSzPBzNpIuXBkKwwEromEgUG8NPfV+8rA5oK0kpYie0xPsR+rzV7hfkzx1gFGiLOUt5hXnPAZN4HxbRfyvlh2yUi7oWWie8BEhk21O+T5+v8g8j+hZaIP/wUXc7G+hfwYDCyYMH7BnFb8J32gP+EX1Eh/t494+ygAAAAASUVORK5CYII=",
                     img_hud_d8 = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABlElEQVR42tVXIXTCMBD93ZuoRFZWVlZWIpHISSRyEomcRFZOIisrkZGRyMjKyDom8oH1SNo60pgjl3J5/+fuX5JgZPRG3dyvFT374QfqIuY0J2fXQIKJ8YE3j2QUeVGN/zsVVvh1dw/oTOXZLy4GgshTzGMiC3xvnTFXZ4t/+8bBQBA5EXU8S9PPC5qTgWwjGDHO/Cpgz73fzsCnK9zKf5YYIl9PVQ0ONE4fuobhyidyqkkSZxVcU9wAIC9FEmsi6QNVU/v1wjL7m/oVedxKqMhEuRYLtXDUF39UItd1WAHjZuBxxpljApsJBVwN3fpnGnncDHRG3wBgdSy9CJ8UjTNhqaBpy2WzmG54qkb7vTr6g1UNk8W2wwV2QZwZzkTXDRWz/SzO8o68m3fX63sy2AQYZDfEAUhtVN3wm7NdILs70d/bCeSSwXu8nDpho62CLXNh66/rx7xSQ387gZz3C128KmSk74INmYDIjXymElpx5tlS3gXBrliSEflEDD2cmCL6a+n3gSAjhWNEWX9OpHZB94E/BzGJz/on0u8AAAAASUVORK5CYII=",
+                    img_hud_dm = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAByElEQVR42t2XL1ACQRTGPx3DnglId00imsTmJatDNGnTatNKcmhexOSQHJOS4BqSoDkkpHk2LiEJaM/w3uHs4jE4Bu/YCx/7Z5j7fu/t2z0gphG1iKhF+GO7J37i5jfxz20rbqL6OQQA3IxAAFDOYeM3f9ygBgFA6ba0dF1yCdiqCwC4rIujic2OtsOlJDqTDgGA23R5wEJKCcybYin5oThkEq5B4nXUJwA48PcAAJksj8+gawoJGCRcIfE+2SEAsK0LAECuKc5lXaRjtTYEDBK7Lx/SLbNjyXYJ/ZxA1MZrQyATgTAcK6XPZ40cQOoJ2JaWAgvOzb4t/QBpJaAMR47RV0aslZH9Wevn3ZB8An26IgDw3jwAQEGCG/DhiHxetCDOZzqJZ5/1+mylwzDBOdALxals7GCs73MnirFoMDTvE6z7RdbpE9+s2if6zSq5BCLnA4nxWLQtZIrRrpiy1qqshUO9LpxKzgy6Sc+BKPvrgafXg4H88CR2xxxLdcTDlWj5I8+rQ563zQqZml0wnBqnX8yrVyTmqOlZrYxK6KSOQGhc3hYqmb/aF5Jjni0qoQS+3Txw9qIXs9Jb8dvwHLT0eL1LWCX8Al1XdbxN37iiAAAAAElFTkSuQmCC", -- the green M of the HUD font: SM64 draws the minus sign of the lives counter with it (M10 = -10 lives)
                     img_pow_8 = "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",
                     img_pow_7 = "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",
                     img_pow_6 = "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",
@@ -6912,9 +6913,13 @@ local function main(character, mode)
                             if id then mp.TextureID = id else mp.Color = Color3.new(0, 0, 0) end
                             mp.CFrame = CFrame.new(base + cbb)
                             mp.Parent = model
-                            return mp
+                            return mp, cbb
                         end
-                        for _, prim in ipairs(PRIMS) do pcall(pipePart, prim) end
+                        local parts = {}
+                        for _, prim in ipairs(PRIMS) do
+                            local okp, mp, cbb = pcall(pipePart, prim)
+                            if okp and mp then parts[#parts + 1] = { mp = mp, cbb = cbb, size = mp.Size } end
+                        end
                         local H, R = 2.05 * PS, 1.53 * PS
                         local col = Instance.new("Part") -- solid pipe (turned on once he is out, so he can stand on top of it)
                         col.Shape = Enum.PartType.Cylinder
@@ -6922,26 +6927,43 @@ local function main(character, mode)
                         col.CFrame = CFrame.new(fx, fy + H / 2, fz) * CFrame.Angles(0, 0, math.pi / 2)
                         col.Anchored = true; col.CanCollide = false; col.CanTouch = false; col.Transparency = 1
                         col.Parent = model
-                        -- Mario goes DOWN the pipe first ("going down pipe" sound = sm64_pipe_2)...
-                        root.Anchored = true
-                        root.CFrame = CFrame.new(fx, fy + H + footOff, fz) * CFrame.Angles(0, faceYaw, 0)
-                        sfx("pipe2", 1)
-                        local td = 0
-                        while td < 1.0 do
-                            td = td + task.wait()
-                            if PK.killed or not character.Parent then root.Anchored = false return end
-                            local a = math.clamp(td / 1.0, 0, 1)
-                            a = a * a * (3 - 2 * a)
-                            root.CFrame = CFrame.new(fx, fy + footOff + H * (1 - a), fz) * CFrame.Angles(0, faceYaw, 0)
+                        -- Like the start of the game: the pipe grows out of the ground and Mario is already inside it (out of sight).
+                        -- He waits for a moment, then pops up and jumps high out of the pipe with "Yahoo!" and lands next to it.
+                        local function growTo(k)
+                            k = math.max(k, 0.03)
+                            for _, pr in ipairs(parts) do
+                                pr.mp.Size = Vector3.new(pr.size.X, math.max(pr.size.Y * k, 0.001), pr.size.Z)
+                                pr.mp.CFrame = CFrame.new(base + Vector3.new(pr.cbb.X, pr.cbb.Y * k, pr.cbb.Z))
+                            end
                         end
-                        task.wait(0.35)
-                        -- ...and then jumps out of it
+                        local function hideMario(on)
+                            pcall(function()
+                                for _, d in ipairs(marioModel:GetDescendants()) do
+                                    if d:IsA("BasePart") then d.LocalTransparencyModifier = on and 1 or 0 end
+                                end
+                            end)
+                        end
+                        growTo(0)
+                        hideMario(true)
+                        root.Anchored = true
+                        root.CFrame = CFrame.new(fx, fy + footOff, fz) * CFrame.Angles(0, faceYaw, 0) -- inside the pipe, feet on the ground
+                        pcall(puff, base, 8, 5, 1.6)
+                        local tg = 0
+                        while tg < 0.55 do
+                            tg = tg + task.wait()
+                            if PK.killed or not character.Parent then root.Anchored = false hideMario(false) return end
+                            local u = math.clamp(tg / 0.55, 0, 1) - 1
+                            growTo(1 + 2.70158 * u * u * u + 1.70158 * u * u) -- pops up a little past full height, then settles
+                        end
+                        growTo(1)
+                        task.wait(0.9) -- the pipe stands there for a moment (in the game the camera looks down into it)
                         root.Anchored = false
+                        hideMario(false)
                         if PK.killed or not character.Parent or humanoid.Health <= 0 then return end
+                        -- ...and Mario shoots out of the pipe: SM64 gives him 52 units per frame upwards (about 2 Mario heights high)
                         local g = CFG.NetG()
-                        local lift = H + CFG.ModelHeight * 0.3
-                        local vy = math.max(CFG.JumpV, math.sqrt(2 * g * lift))
-                        local t1 = (vy + math.sqrt(math.max(vy * vy - 2 * g * H, 0))) / g
+                        local vy = 52 * 30 * CFG.ModelHeight / 160
+                        local t1 = (vy + math.sqrt(math.max(vy * vy - 2 * g * H, 0))) / g -- when he is back down at the rim: he must be outside it by then
                         local out = (R + CFG.ModelHeight * 0.2) / t1 * 1.15
                         _M.pipeYahoo = true
                         launch("Jump", vy, dirOf(faceYaw) * out, faceYaw)
@@ -7915,7 +7937,7 @@ local function main(character, mode)
                         return (_M.mimicOn ~= false) and "R15 SM64 animations: ON (visible on your Roblox avatar)"
                             or "R15 SM64 animations: OFF"
                     end },
-                { "Spawn Animation", function() return opts.spawnAnim ~= false end, function() opts.spawnAnim = not (opts.spawnAnim ~= false) end, nil, function() return (opts.spawnAnim ~= false) and "Spawn Animation ON:  every character (Mario, Luigi, Stant, The Kit and swapped ones) drops in spinning and lands" or "Spawn Animation OFF:  Mario just appears" end },
+                { "Spawn Animation", function() return opts.spawnAnim ~= false end, function() opts.spawnAnim = not (opts.spawnAnim ~= false) end, nil, function() return (opts.spawnAnim ~= false) and "Spawn Animation ON:  drops in spinning and lands (only used when Pipe spawn is off)" or "Spawn Animation OFF:  Mario just appears" end },
                 { "Musics", function() return opts.music == true end, function() opts.music = not (opts.music == true); if opts.music then _M.MUS.start() else _M.MUS.stop() end end, nil, function() local M = _M.MUS; if opts.music ~= true then return "Musics (testing):  off" end return "Musics:  " .. M.tracks[M.idx][1] .. "  (" .. M.status .. ")" end, _M.MUS.blue },
                 { "  Music Track", function() return opts.music == true end, function() local M = _M.MUS; M.idx = M.idx % #M.tracks + 1; if opts.music == true then M.play() end end, function() return opts.music == true end, function() local M = _M.MUS; return "Track " .. M.idx .. "/" .. #M.tracks .. ":  " .. M.tracks[M.idx][1] .. "  (tap = next)" end, _M.MUS.blue },
                 { "  Music Rescan", function() return opts.music == true end, function() local M = _M.MUS; M.scanned = false; M.scan(function() if opts.music == true then M.play() end end) end, function() return opts.music == true end, function() return "Rescan the GitHub folder  (tap = read it again)" end, _M.MUS.blue },
@@ -7948,7 +7970,7 @@ local function main(character, mode)
                 { "SM64 Light", function() return LS.on end, function() LS.on = not LS.on; applyLight() end },
                 { "Light Follows Cam", function() return opts.lightFollow end, function() opts.lightFollow = not opts.lightFollow; LS.solveClock, LS.solveLat = nil, nil end },
                 { "Shadow", function() return opts.shadow end, function() opts.shadow = not opts.shadow end },
-                { "Pipe spawn", function() return (shared.M64Opts or {}).pipeSpawn ~= false end, function() local o = shared.M64Opts or {}; o.pipeSpawn = not (o.pipeSpawn ~= false) end, nil, function() return "Pipe spawn " .. (((shared.M64Opts or {}).pipeSpawn ~= false) and "ON" or "off") end },
+                { "Pipe spawn", function() return (shared.M64Opts or {}).pipeSpawn ~= false end, function() local o = shared.M64Opts or {}; o.pipeSpawn = not (o.pipeSpawn ~= false) end, nil, function() return "Pipe spawn " .. (((shared.M64Opts or {}).pipeSpawn ~= false) and "ON  (the pipe rises out of the ground and Mario jumps out of it, like the start of the game)" or "off") end },
                 { "2D Skybox", function() return opts.sky2d ~= false end, function() opts.sky2d = not (opts.sky2d ~= false) end, nil, function() return "2D Skybox " .. ((opts.sky2d ~= false) and "ON" or "off") end },
                 { "  Sky Style", function() return (opts.skyMode or "flat") == "inf" end, function() opts.skyMode = ((opts.skyMode or "flat") == "inf") and "flat" or "inf" end, nil, function() return ((opts.skyMode or "flat") == "inf") and "Sky Style:  INFINITE  (Roblox skybox, always behind everything)" or "Sky Style:  FLAT N64 PANEL  (very far, scrolls flat like the N64)" end },
                 { "  Sky Distance", function() return true end, function() local v = { 600, 1100, 1400 }; local cur = tonumber(opts.skyDist) or 1100; local i = 1; for k, x in ipairs(v) do if x == cur then i = k end end; opts.skyDist = v[i % #v + 1] end, nil, function() local d = tonumber(opts.skyDist) or 1100; return "Sky Distance:  " .. d .. " studs  (" .. ((d <= 600) and "near: safest" or ((d >= 1400) and "far: may vanish on phones" or "normal")) .. ")" end },
@@ -8091,14 +8113,13 @@ local function main(character, mode)
                         pcall(function() hg.ScreenInsets = Enum.ScreenInsets.None end)
                         hg.Parent = PlayerGui
                         fxTrack({ Disconnect = function() pcall(function() hg:Destroy() end) end })
-                        -- lives: start at 4 like SM64, lose one every time you die, back to 4 after a game over
+                        -- lives: start at 4 like SM64 and lose one every time you die (below 0 the counter shows the green M: M1, M2, M10 ...)
                         shared.M64Lives = shared.M64Lives or 4
                         shared.M64LivesSeen = shared.M64LivesSeen or setmetatable({}, { __mode = "k" })
                         fxTrack(humanoid.Died:Connect(function()
                             if shared.M64LivesSeen[humanoid] then return end
                             shared.M64LivesSeen[humanoid] = true
-                            shared.M64Lives -= 1
-                            if shared.M64Lives < 0 then shared.M64Lives = 4 end
+                            shared.M64Lives -= 1 -- below 0 it keeps going down, and the counter shows it like SM64: a green "M" instead of the minus sign (M10 = -10 lives)
                         end))
                         local function sprite(name, parent)
                             local l = Instance.new("ImageLabel")
@@ -8121,7 +8142,11 @@ local function main(character, mode)
                             return { f = f, ic = ic, x = x, digits = digits, fb = fallback, pics = okIc, last = nil, u = nil }
                         end
                         local function setGroup(g, value, u)
-                            local str = tostring(math.clamp(math.floor(tonumber(value) or 0), 0, 999))
+                            local n = math.floor(tonumber(value) or 0)
+                            local str = tostring(math.min(math.abs(n), 999))
+                            if n < 0 then
+                                if g.signed then str = "m" .. str else str = "0" end -- SM64 writes the minus sign as the green M
+                            end
                             if g.last == str and g.u == u then return end
                             g.last, g.u = str, u
                             local s = math.floor(16 * u)
@@ -8129,7 +8154,7 @@ local function main(character, mode)
                             g.ic.Size = UDim2.fromOffset(s, s); g.ic.Position = UDim2.fromOffset(0, 0)
                             g.x.Size = UDim2.fromOffset(s, s); g.x.Position = UDim2.fromOffset(s, 0)
                             if not g.pics then
-                                g.fb.Size = UDim2.fromOffset(s * 4, s); g.fb.Position = UDim2.fromOffset(s * 2, 0); g.fb.Text = str
+                                g.fb.Size = UDim2.fromOffset(s * 4, s); g.fb.Position = UDim2.fromOffset(s * 2, 0); g.fb.Text = (string.gsub(str, "^m", "-"))
                                 return
                             end
                             for i = 1, #str do
@@ -8148,6 +8173,7 @@ local function main(character, mode)
                             for i = #str + 1, #g.digits do g.digits[i].Visible = false end
                         end
                         local LIV, COI, STA = group("mario"), group("coin"), group("star")
+                        LIV.signed = true -- only the lives counter can show the M (minus)
                         local camF = Instance.new("Frame"); camF.BackgroundTransparency = 1; camF.Parent = hg
                         local camIc = sprite("camera", camF)
                         local lakIc = sprite("lakitu", camF)
