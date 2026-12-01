@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-1" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-3" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -1662,6 +1662,26 @@ local function main(character, mode)
         local c = _M.f3(id, true)
         if c then pcall(function() label.ImageContent = c end) else label.Image = id end
     end
+    -- the body texture at its ORIGINAL 256x256 size, kept up to date with every blink / face change (the glow layer is made from it)
+    function _M.wrapTexImg(buf)
+        _M.TEX_BUF = buf
+        local inner = CFG.TexImg
+        if not inner then return end
+        CFG.TexImg = {
+            WritePixelsBuffer = function(_, pos, size, b)
+                pcall(function()
+                    local N = _M.TEX_N
+                    for y = 0, size.Y - 1 do
+                        buffer.copy(buf, ((pos.Y + y) * N + pos.X) * 4, b, y * size.X * 4, size.X * 4)
+                    end
+                end)
+                local r = inner:WritePixelsBuffer(pos, size, b)
+                if _M.onTexWrite then pcall(_M.onTexWrite) end -- the glow layer copies the new face RIGHT AWAY (a blink is only a few frames long)
+                return r
+            end,
+            hi = inner.hi,
+        }
+    end
     local function buildTexture(metal)
         local B = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
         local lut = {}
@@ -1728,10 +1748,11 @@ local function main(character, mode)
                         if not hb then hb = _M.filter3(b, size.X, size.Y, K, PK.luigi); cache[b] = hb end
                         hi:WritePixelsBuffer(pos * K, size * K, hb)
                     end, hi = hi }
+                _M.wrapTexImg(buf)
             end
             return Content.fromObject(hi)
         end
-        if not metal then CFG.TexImg = img end
+        if not metal then CFG.TexImg = img; _M.wrapTexImg(buf) end
         return Content.fromObject(img)
     end
     _M.textureContent = nil
@@ -2064,7 +2085,10 @@ local function main(character, mode)
                 return false
             end
             -- glow picture: the same pixels, but everything that is just the background of its little picture is see-through
+            -- THE GLOW PICTURE is made at the texture's ORIGINAL size (256x256, the same pixels as the body) and then gets the same
+            -- SM64 3-point filter the body gets, so its edges look exactly as smooth as the body instead of blocky / jagged
             local glowImg, glowContent
+            local glow256 = buffer.create(256 * 256 * 4) -- see-through everywhere until a picture is put in
             local lastStr = {}
             local function newGlow()
                 glowImg = AS:CreateEditableImage({ Size = srcImg.Size })
@@ -2072,6 +2096,34 @@ local function main(character, mode)
                 if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = glowImg end
                 table.clear(lastStr)
             end
+            -- put one box of glow256 on the glow picture (filtered when the body is filtered)
+            local function pushRect(r)
+                local K = math.floor(srcImg.Size.X / 256 + 0.5)
+                local x0, y0, w, h = r[1], r[2], r[3], r[4]
+                if K <= 1 then
+                    local out = buffer.create(w * h * 4)
+                    for y = 0, h - 1 do buffer.copy(out, y * w * 4, glow256, ((y0 + y) * 256 + x0) * 4, w * 4) end
+                    pcall(function() glowImg:WritePixelsBuffer(Vector2.new(x0, y0), Vector2.new(w, h), out) end)
+                    return out, K
+                end
+                -- 1 texel of border around the box, so the filter blends the edges the same way it does on the full texture
+                local ax, ay = math.max(0, x0 - 1), math.max(0, y0 - 1)
+                local bx, by = math.min(255, x0 + w), math.min(255, y0 + h)
+                local rw, rh = bx - ax + 1, by - ay + 1
+                local reg = buffer.create(rw * rh * 4)
+                for y = 0, rh - 1 do buffer.copy(reg, y * rw * 4, glow256, ((ay + y) * 256 + ax) * 4, rw * 4) end
+                local hb = _M.filter3(reg, rw, rh, K, PK.luigi)
+                local W2, ox, oy = rw * K, (x0 - ax) * K, (y0 - ay) * K
+                local out = buffer.create(w * K * h * K * 4)
+                for y = 0, h * K - 1 do buffer.copy(out, y * w * K * 4, hb, ((oy + y) * W2 + ox) * 4, w * K * 4) end
+                pcall(function() glowImg:WritePixelsBuffer(Vector2.new(x0 * K, y0 * K), Vector2.new(w * K, h * K), out) end)
+                return out, K
+            end
+            local function putRect(r, b) -- b = the box's pixels at 256 size
+                for y = 0, r[4] - 1 do buffer.copy(glow256, ((r[2] + y) * 256 + r[1]) * 4, b, y * r[3] * 4, r[3] * 4) end
+                return pushRect(r)
+            end
+            local faceCache = {} -- every face (open, HALF, closed, X, ...) is cut + filtered once, then reused instantly
             -- the button / cap emblem / hair / mustache pictures (background already removed) are kept here, because the body texture
             -- itself no longer has them; only the blinking eyes are still read live from the body texture.
             local STATIC = nil
@@ -2106,14 +2158,10 @@ local function main(character, mode)
                 local k = math.floor(srcImg.Size.X / 256 + 0.5)
                 for idx, r in ipairs(RECTS) do
                     if idx ~= EYES then
-                        local w, h = r[3] * k, r[4] * k
+                        local w, h = r[3], r[4]
                         local out = buffer.create(w * h * 4)
-                        for y = 0, h - 1 do
-                            for x = 0, w - 1 do
-                                buffer.copy(out, (y * w + x) * 4, staticBuf, ((r[2] + y // k) * 256 + (r[1] + x // k)) * 4, 4)
-                            end
-                        end
-                        pcall(function() glowImg:WritePixelsBuffer(Vector2.new(r[1] * k, r[2] * k), Vector2.new(w, h), out) end)
+                        for y = 0, h - 1 do buffer.copy(out, y * w * 4, staticBuf, ((r[2] + y) * 256 + r[1]) * 4, w * 4) end
+                        putRect(r, out)
                     end
                 end
             end
@@ -2229,21 +2277,41 @@ local function main(character, mode)
             end
             local function refresh(onlyEyes)
                 local k = math.floor(srcImg.Size.X / 256 + 0.5)
+                local T = _M.TEX_BUF
                 for idx, r in ipairs(RECTS) do
                     if (STATIC and idx == EYES) or ((not STATIC) and ((not onlyEyes) or idx == EYES)) then
-                        local pos, size = Vector2.new(r[1] * k, r[2] * k), Vector2.new(r[3] * k, r[4] * k)
-                        local ok, buf = pcall(function() return srcImg:ReadPixelsBuffer(pos, size) end)
-                        if ok and buf then
+                        local w, h = r[3], r[4]
+                        local buf = buffer.create(w * h * 4)
+                        if T then -- the original 256 pixels
+                            for y = 0, h - 1 do buffer.copy(buf, y * w * 4, T, ((r[2] + y) * 256 + r[1]) * 4, w * 4) end
+                        else -- (no 256 copy: take every k-th pixel of the big texture)
+                            local ok, big = pcall(function() return srcImg:ReadPixelsBuffer(Vector2.new(r[1] * k, r[2] * k), Vector2.new(w * k, h * k)) end)
+                            if not ok or not big then buf = nil else
+                                for y = 0, h - 1 do
+                                    for x = 0, w - 1 do buffer.copy(buf, (y * w + x) * 4, big, ((y * k) * (w * k) + x * k) * 4, 4) end
+                                end
+                            end
+                        end
+                        if buf then
                             local s = buffer.tostring(buf)
                             if lastStr[idx] ~= s then
                                 lastStr[idx] = s
-                                pcall(function() glowImg:WritePixelsBuffer(pos, size, (idx == EYES and eyeCut(buf, size.X, size.Y, k)) or cut(buf, size.X, size.Y)) end)
+                                local key = idx .. "|" .. k .. "|" .. s
+                                local c = faceCache[key]
+                                if c and c.img == glowImg then
+                                    pcall(function() glowImg:WritePixelsBuffer(Vector2.new(r[1] * c.K, r[2] * c.K), Vector2.new(w * c.K, h * c.K), c.out) end)
+                                else
+                                    local cutBuf = (idx == EYES and eyeCut(buf, w, h, 1)) or cut(buf, w, h)
+                                    local okP, out, K = pcall(putRect, r, cutBuf)
+                                    if okP and out then faceCache[key] = { out = out, K = K, img = glowImg } end
+                                end
                             end
                         end
                     end
                 end
             end
             refresh(false)
+            _M.onTexWrite = function() refresh(true) end
             -- white picture = "glow everywhere" (for the "sa" method)
             local mask
             pcall(function()
