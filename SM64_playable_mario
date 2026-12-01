@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-9" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-10" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -3090,12 +3090,12 @@ local function main(character, mode)
             else cf = CFrame.new(nodeT[j]) * pose[j] end
             motors[j].C0 = (j == 1 and _M.SP and _M.SP.t0) and (_M.SP.offset * baseC0[j] * cf) or (baseC0[j] * cf)
         end
-        do -- BIG FIST / BIG FOOT exactly like SM64 (menu "Big attack parts"): ONE hand (punch 1, punch 2) or ONE foot (kick) swells for a few
+        do -- BIG FIST / BIG FOOT exactly like SM64 (always on): ONE hand (punch 1, punch 2) or ONE foot (kick) swells for a few
            -- frames. SM64 runs a 30 fps counter (4 for punches, 6 for the kick) and reads the size from this table (divided by 10 in the game):
            --   punch 1: 24 16 12 10    punch 2: 30 20 14 10    kick: 20 26 26 20 16 10      (matches the video, frame by frame)
             local bg = _M.bigG
             if not bg then bg = { k = {}, orig = {}, idx = {}, last = nil, kind = nil, timer = 0, acc = 0, tickN = 0, pick = nil, fresh = false }; _M.bigG = bg end
-            local on = (shared.M64Opts or {}).bigAttack == true
+            local on = true -- always on (no menu switch)
             local st = _M.curState
             local TAB = { Punch1 = { 1.0, 1.2, 1.6, 2.4, 1.0, 1.0 }, Punch2 = { 1.0, 1.4, 2.0, 3.0, 1.0, 1.0 }, Kick = { 1.0, 1.6, 2.0, 2.6, 2.6, 2.0 } }
             if not on then bg.kind = nil end
@@ -3118,7 +3118,10 @@ local function main(character, mode)
                     while bg.acc >= 1 / 30 and bg.timer > 0 do bg.acc -= 1 / 30; bg.timer -= 1; bg.tickN += 1 end
                 end
                 curK = TAB[bg.kind][bg.timer + 1] or 1
-                if curK > 1 and (bg.tickN <= 3 or not bg.pick) then -- the limb that is stretched out farthest from the body is the one that hits
+                if bg.kind == "Punch2" and not bg.pick and bg.p1hand then
+                    bg.pick = (bg.p1hand == "Left Hand") and "Right Hand" or "Left Hand" -- second punch = the OTHER fist than punch 1
+                end
+                if curK > 1 and (bg.tickN <= 3 or not bg.pick) and not (bg.kind == "Punch2" and bg.pick) then -- the limb stretched out farthest from the body is the one that hits
                     local a2, b2, ref = "Left Hand", "Right Hand", "Torso"
                     if bg.kind == "Kick" then a2, b2, ref = "Left Shoe", "Right Shoe", "Butt" end
                     local pr, pa, pb = piece[ref], piece[a2], piece[b2]
@@ -3130,6 +3133,7 @@ local function main(character, mode)
                     end
                 end
                 who = bg.pick
+                if bg.kind == "Punch1" and bg.pick then bg.p1hand = bg.pick end
             end
             for _, name in ipairs({ "Left Hand", "Right Hand", "Left Shoe", "Right Shoe" }) do
                 local want = (name == who) and curK or 1
@@ -8002,7 +8006,6 @@ local function main(character, mode)
                             or "R15 SM64 animations: OFF"
                     end },
                 { "Max fall speed 75", function() return opts.fallCap75 ~= false end, function() opts.fallCap75 = not (opts.fallCap75 ~= false) end, nil, function() return (opts.fallCap75 ~= false) and "Max fall speed 75 ON:  only limits how fast he FALLS (like SM64)" or "Max fall speed 75 OFF:  he keeps speeding up while falling" end },
-                { "Big attack parts", function() return opts.bigAttack == true end, function() opts.bigAttack = not (opts.bigAttack == true) end, nil, function() return (opts.bigAttack == true) and "Big attack parts ON:  one fist swells on punch 1 / punch 2, one foot on the kick (like SM64)" or "Big attack parts OFF" end },
                 { "Spawn Animation", function() return opts.spawnAnim == true end, function() opts.spawnAnim = not (opts.spawnAnim == true) end, nil, function() return (opts.spawnAnim == true) and "Spawn Animation ON:  drops in spinning and lands (only used when Pipe spawn is off)" or "Spawn Animation OFF:  Mario just appears" end },
                 { "Musics", function() return opts.music == true end, function() opts.music = not (opts.music == true); if opts.music then _M.MUS.start() else _M.MUS.stop() end end, nil, function() local M = _M.MUS; if opts.music ~= true then return "Musics (testing):  off" end return "Musics:  " .. M.tracks[M.idx][1] .. "  (" .. M.status .. ")" end, _M.MUS.blue },
                 { "  Music Track", function() return opts.music == true end, function() local M = _M.MUS; M.idx = M.idx % #M.tracks + 1; if opts.music == true then M.play() end end, function() return opts.music == true end, function() local M = _M.MUS; return "Track " .. M.idx .. "/" .. #M.tracks .. ":  " .. M.tracks[M.idx][1] .. "  (tap = next)" end, _M.MUS.blue },
