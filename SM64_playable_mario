@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-7" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-8" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -738,7 +738,7 @@ local function main(character, mode)
     -- Spawn animation (SM64 menu > "Spawn Animation"): Mario drops in from the air spinning and lands. Turn it off in the menu.
     -- (kept in one table on purpose: this script is huge and Luau limits locals / upvalues per function)
     _M.SP = {
-        pending = ((shared.M64Opts or {}).spawnAnim ~= false) and not PK.puppet,
+        pending = ((shared.M64Opts or {}).spawnAnim == true) and not PK.puppet,
         spin = false,
         height = 6,  -- how high Mario starts, in Mario-heights (6 = about 30 studs)
         rate = 600,  -- how fast he turns while falling, degrees per second
@@ -3090,6 +3090,37 @@ local function main(character, mode)
             else cf = CFrame.new(nodeT[j]) * pose[j] end
             motors[j].C0 = (j == 1 and _M.SP and _M.SP.t0) and (_M.SP.offset * baseC0[j] * cf) or (baseC0[j] * cf)
         end
+        do -- BIG ATTACK PARTS (SM64 menu): hands grow on punch 1 / punch 2, feet on the kick
+            local on = (shared.M64Opts or {}).bigAttack == true
+            local BIGK = 2.4
+            local want = {}
+            if on then
+                local st = _M.curState
+                if st == "Punch1" or st == "Punch2" then want["Left Hand"] = BIGK; want["Right Hand"] = BIGK
+                elseif st == "Kick" then want["Left Shoe"] = BIGK; want["Right Shoe"] = BIGK end
+            end
+            local bg = _M.bigG
+            if not bg then bg = { k = {}, orig = {}, idx = {} }; _M.bigG = bg end
+            for _, name in ipairs({ "Left Hand", "Right Hand", "Left Shoe", "Right Shoe" }) do
+                local cur, tgt = bg.k[name] or 1, want[name] or 1
+                if cur ~= tgt then
+                    local part = piece[name]
+                    if not bg.idx[name] then for j2, n2 in ipairs(ROT) do if n2 == name then bg.idx[name] = j2 end end end
+                    local m2 = motors[bg.idx[name] or 0]
+                    if part and m2 then
+                        if not bg.orig[name] then bg.orig[name] = { size = part.Size, c1 = m2.C1 } end
+                        local nk = cur + (tgt - cur) * math.min(1, dt * 16)
+                        if math.abs(nk - tgt) < 0.02 then nk = tgt end
+                        bg.k[name] = nk
+                        local o = bg.orig[name]
+                        part.Size = o.size * nk
+                        m2.C1 = CFrame.new(o.c1.Position * nk) * o.c1.Rotation -- keeps the wrist / ankle where it is
+                    else
+                        bg.k[name] = tgt
+                    end
+                end
+            end
+        end
         local sq = _M.squash
         if sq and (sq.sx ~= 1 or sq.sy ~= 1) then
             if not pcall(_M.flatten, sq.sx, sq.sy) then sq.sx, sq.sy = 1, 1 end
@@ -3679,7 +3710,8 @@ local function main(character, mode)
     _M.applyTouchStyle()
     -- Fall speed is decided by the DEV button "No max fall speed" (this replaces the old SM64 FALL switch):
     --   ON (default) = normal Roblox gravity, nothing stops the fall.   OFF = SM64 fall, capped at the game's maximum of 75.
-    local function sm64Gravity() return shared.M64NoFallCap == false end
+    local function sm64Gravity() return false end -- (the old SM64-gravity switch is gone: jumps keep their normal gravity)
+    _M.fallCapOn = function() return (shared.M64Opts or {}).fallCap75 ~= false end -- max fall speed 75: ON by default, only limits falling
     if not PK.puppet then
         local pg = player:WaitForChild("PlayerGui")
         local old = pg:FindFirstChild("MarioToggles")
@@ -3733,8 +3765,8 @@ local function main(character, mode)
             applySizeChoice()
         end)
         CFG.Tog = {
-            fall = function() return sm64Gravity() end,
-            fallTap = function() shared.M64NoFallCap = (shared.M64NoFallCap == false) end,
+            fall = function() return _M.fallCapOn() end,
+            fallTap = function() local o = shared.M64Opts or {}; o.fallCap75 = not (o.fallCap75 ~= false) end,
             size = function() return accurateSize end,
             sizeTap = function() accurateSize = not accurateSize; applySizeChoice() end,
             shift = function() return character:GetAttribute("M64ShiftLock") == true end,
@@ -3959,6 +3991,7 @@ local function main(character, mode)
     local dead = false
     local function setState(s)
         state = s
+        _M.curState = s -- (the pose code above this point reads it for the big attack parts)
         stateTime = 0
         hitSet = {}
         if s ~= "Idle" then lookIdx = 0 end
@@ -4179,6 +4212,7 @@ local function main(character, mode)
                     vy = math.max(vy + (workspace.Gravity - 4 * 900 * U) * dt, -75 * 30 * U)
                 else
                     vy += (workspace.Gravity - CFG.NetG()) * dt
+                    if vy < 0 and _M.fallCapOn() then vy = math.max(vy, -75 * 30 * CFG.ModelHeight / 160) end
                 end
                 root.AssemblyLinearVelocity = Vector3.new(ACC.kb.X, vy, ACC.kb.Z)
                 if (ACC.t > 0.15 and fl and v.Y < 5) or ACC.t > 2.5 then
@@ -4999,7 +5033,7 @@ local function main(character, mode)
         end
         if _M.SP.pending then
             _M.SP.pending = false
-            if (shared.M64Opts or {}).spawnAnim ~= false and (shared.M64Opts or {}).pipeSpawn == false and humanoid.Health > 0 then -- (with Pipe spawn on, the pipe is the spawn)
+            if (shared.M64Opts or {}).spawnAnim == true and (shared.M64Opts or {}).pipeSpawn == false and humanoid.Health > 0 then -- (with Pipe spawn on, the pipe is the spawn)
                 local H = CFG.ModelHeight
                 local up = H * _M.SP.height
                 local hit = workspace:Raycast(root.Position, Vector3.new(0, up + H, 0), rayParams)
@@ -5113,7 +5147,7 @@ local function main(character, mode)
                         if s > CFG.AirMax and s > 0 then
                             hv = hv.Unit * math.max(CFG.AirMax, s - 30 * dt)
                         end
-                    else
+                    elseif os.clock() >= (_M.pipeAirUntil or 0) then
                         hv *= (1 - math.min(CFG.AirDrag * dt, 1))
                     end
                 end
@@ -5147,6 +5181,7 @@ local function main(character, mode)
                     vy = math.max(vy + (workspace.Gravity - g) * dt, -75 * 30 * U)
                 else
                     vy += (workspace.Gravity - CFG.NetG()) * dt
+                    if vy < 0 and _M.fallCapOn() then vy = math.max(vy, -75 * 30 * CFG.ModelHeight / 160) end
                 end
                 if (state == "Jump" or state == "DoubleJump") and vy > 0 and not jumpCut and not jumpHeld() and (shared.M64Opts or {}).varJump == true then
                     vy *= 0.45
@@ -6858,7 +6893,8 @@ local function main(character, mode)
                         { p = {1.54,2.05,-0,0.72,2.05,-0.71,1.09,2.05,-1.08,0.72,2.05,0.72,1.02,2.05,-0,0,2.05,-1.01,-0.71,2.05,-0.71,0,2.05,-1.53,-1.01,2.05,-0,-1.08,2.05,-1.08,-0.71,2.05,0.72,-1.53,2.05,-0,1.09,2.05,1.09,0,2.05,1.54,-1.08,2.05,1.09,0,2.05,1.02}, uv = {0.838,-0.029,0.432,0.035,0.391,-0.17,0.898,0.406,0.729,0.129,0.18,0.182,0.121,0.482,0.014,0.051,0.291,0.762,-0.07,0.502,0.59,0.855,0.182,0.92,1.094,0.389,1.008,0.84,0.629,1.057,0.842,0.707}, i = {2,7,5,14,15,10,14,13,15,11,14,10,12,15,13,12,3,15,11,10,8,9,11,8,9,8,6,7,9,6,7,6,5,0,4,3,2,5,1,0,2,1,0,1,4,0,3,12}, tex = "pipe_b" },
                         { p = {1.02,0.1,1.02,-1.01,0.1,1.02,-1.01,0.1,-1.01,1.02,0.1,-1.01}, uv = {0,0,0,0,0,0,0,0}, i = {1,3,2,1,0,3}, tex = nil },
                     }
-                    local PS = S / 2.128 -- studs per unit of the pipe model (same scale as the Mario model)
+                    local PIPE_SCALE = 1.9 -- make the pipe bigger / smaller here
+                    local PS = S / 2.128 * PIPE_SCALE -- studs per unit of the pipe model
                     task.spawn(function()
                         task.wait(0.45)
                         if PK.killed or not character.Parent or not root.Parent or humanoid.Health <= 0 then return end
@@ -6964,9 +7000,10 @@ local function main(character, mode)
                         local g = CFG.NetG()
                         local vy = 52 * 30 * CFG.ModelHeight / 160
                         local t1 = (vy + math.sqrt(math.max(vy * vy - 2 * g * H, 0))) / g -- when he is back down at the rim: he must be outside it by then
-                        local out = (R + CFG.ModelHeight * 0.2) / t1 * 1.15
+                        local out = (R + CFG.ModelHeight * 0.55) / t1 * 1.15 -- clearly past the rim, he keeps moving forward
                         _M.pipeYahoo = true
                         launch("Jump", vy, dirOf(faceYaw) * out, faceYaw)
+                        _M.pipeAirUntil = os.clock() + t1 + 0.35 -- no air drag while he leaves the pipe, so he really moves forward
                         sfx("pipe", 0.9) -- coming out of the pipe (sm64_pipe)
                         sfx("impact", 1) -- the impact sound plays right as he jumps out
                         local t0 = os.clock()
@@ -7937,7 +7974,9 @@ local function main(character, mode)
                         return (_M.mimicOn ~= false) and "R15 SM64 animations: ON (visible on your Roblox avatar)"
                             or "R15 SM64 animations: OFF"
                     end },
-                { "Spawn Animation", function() return opts.spawnAnim ~= false end, function() opts.spawnAnim = not (opts.spawnAnim ~= false) end, nil, function() return (opts.spawnAnim ~= false) and "Spawn Animation ON:  drops in spinning and lands (only used when Pipe spawn is off)" or "Spawn Animation OFF:  Mario just appears" end },
+                { "Max fall speed 75", function() return opts.fallCap75 ~= false end, function() opts.fallCap75 = not (opts.fallCap75 ~= false) end, nil, function() return (opts.fallCap75 ~= false) and "Max fall speed 75 ON:  only limits how fast he FALLS (like SM64)" or "Max fall speed 75 OFF:  he keeps speeding up while falling" end },
+                { "Big attack parts", function() return opts.bigAttack == true end, function() opts.bigAttack = not (opts.bigAttack == true) end, nil, function() return (opts.bigAttack == true) and "Big attack parts ON:  fists get big on punch 1 / punch 2, feet on the kick" or "Big attack parts OFF" end },
+                { "Spawn Animation", function() return opts.spawnAnim == true end, function() opts.spawnAnim = not (opts.spawnAnim == true) end, nil, function() return (opts.spawnAnim == true) and "Spawn Animation ON:  drops in spinning and lands (only used when Pipe spawn is off)" or "Spawn Animation OFF:  Mario just appears" end },
                 { "Musics", function() return opts.music == true end, function() opts.music = not (opts.music == true); if opts.music then _M.MUS.start() else _M.MUS.stop() end end, nil, function() local M = _M.MUS; if opts.music ~= true then return "Musics (testing):  off" end return "Musics:  " .. M.tracks[M.idx][1] .. "  (" .. M.status .. ")" end, _M.MUS.blue },
                 { "  Music Track", function() return opts.music == true end, function() local M = _M.MUS; M.idx = M.idx % #M.tracks + 1; if opts.music == true then M.play() end end, function() return opts.music == true end, function() local M = _M.MUS; return "Track " .. M.idx .. "/" .. #M.tracks .. ":  " .. M.tracks[M.idx][1] .. "  (tap = next)" end, _M.MUS.blue },
                 { "  Music Rescan", function() return opts.music == true end, function() local M = _M.MUS; M.scanned = false; M.scan(function() if opts.music == true then M.play() end end) end, function() return opts.music == true end, function() return "Rescan the GitHub folder  (tap = read it again)" end, _M.MUS.blue },
@@ -10296,13 +10335,6 @@ local function main(character, mode)
                     CL.labels.combat = btn("Clone combat: ON", 6, function() CL.toggleCombat() end)
                     CL.labels.dist = btn("Clone place: 12 studs", 7, function() CL.cycleDist() end)
                     btn("Clone: kill", 8, function() CL.kill() end)
-                    -- SM64 stops Mario's fall at speed 75; with this ON (default) he keeps accelerating (the game reaches 308 at impact)
-                    local capBtn
-                    local function capLabel() return "No max fall speed: " .. (shared.M64NoFallCap == false and "OFF (SM64 75)" or "ON") end
-                    capBtn = btn(capLabel(), 9, function()
-                            shared.M64NoFallCap = (shared.M64NoFallCap == false)
-                            capBtn.Text = capLabel()
-                    end)
                     CL.refreshLabels()
                     local devToggle = Instance.new("TextButton")
                     devToggle.Size = UDim2.fromOffset(104, 28); devToggle.Position = UDim2.new(0, 8, 0, 34)
@@ -11283,14 +11315,14 @@ local function main(character, mode)
         end
         local wasAir, landHold, lastFace = false, 0, nil
         -- spawn animation for swapped characters: only the Mario model drops in (spinning) - the real character is not moved
-        if (shared.M64Opts or {}).spawnAnim ~= false then _M.SP.t0 = os.clock() end
+        if (shared.M64Opts or {}).spawnAnim == true then _M.SP.t0 = os.clock() end
         local conn
         conn = RunService.Heartbeat:Connect(function(dt)
                 if PK.killed or not character.Parent then conn:Disconnect() return end
                 if dead or humanoid.Health <= 0 then return end
                 if _M.SP.t0 then
                     local e = os.clock() - _M.SP.t0
-                    if e >= _M.SP.fall or (shared.M64Opts or {}).spawnAnim == false then
+                    if e >= _M.SP.fall or (shared.M64Opts or {}).spawnAnim ~= true then
                         _M.SP.t0 = nil
                         _M.SP.offset = CFrame.identity
                         _M.LOOPED.spin = nil
