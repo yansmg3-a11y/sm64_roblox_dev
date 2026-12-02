@@ -1,4 +1,4 @@
- shared.M64Build = "20261201-14" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-16" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -1006,7 +1006,7 @@ local function main(character, mode)
         hold_jump="41", hold_fall="43", hold_attack="6B", hold_release="6E", throw_release="B7", being_held="58",
         thrown_start="5B", thrown="15", bowser_start="B5", bowser_spin="B8",
         -- standing and moving
-        idle="C2", idle_look_1="C3", idle_look_2="C4", idle_look_3="C5", sleep_idle="BA",
+        idle="C2", tired_idle="BA", idle_look_1="C3", idle_look_2="C4", idle_look_3="C5", sleep_idle="BA",
         tiptoe="92", slow_walk="CA", walking="48", running="73", skid_on_ground="BD", skid_brake="0F",
         -- crouch and crawl
         start_crouching="97", crouching="98", stop_crouching="96",
@@ -1045,7 +1045,7 @@ local function main(character, mode)
     _M.TRANS = { throw_npc = true, start_crouching = true, stop_crouching = true, start_crawling = true, stop_crawling = true }
     _M.LOOPED = {
         hold_idle = true, hold_walk = true, hold_run = true, hold_slow = true, hold_fall = true, swim_hold = true, bowser_spin = true, push = true,
-        idle = true, sleep_idle = true, tiptoe = true, slow_walk = true, walking = true, running = true,
+        idle = true, sleep_idle = true, tired_idle = true, tiptoe = true, slow_walk = true, walking = true, running = true,
         crouching = true, crawling = true, general_fall = true,
         slide_dive = true, slide_sit = true, breakdance = true, swim = true,
         swim_idle = true, swim_idle_alt = true, flying = true, lava_boost = true,
@@ -1929,13 +1929,14 @@ local function main(character, mode)
         end
         return mp
     end
-    function _M.buildMesh(p)
+    function _M.buildMesh(p, lod)
         if p.block then return _M.buildBlockTorso(p) end
         local buf = _M.b64buffer(p.d)
         local o = 0
         local em = _M.AssetService:CreateEditableMesh()
         local nv = u16(buf, o); o += 2
         local vid = {}
+        local lod_cl = {}
         local tsc = (PK.smgyan and p.bone == "Torso") and _M.SMG_TORSO_SCALE or nil
         local tgrow = (PK.smgyan and p.bone == "Torso") and (_M.SMG_TORSO_GROW or 0) or 0
         local asc = (PK.smgyan and _M.SMG_ARM_BONES[p.bone]) and (_M.SMG_ARM_SCALE or 1) or 1
@@ -1950,7 +1951,14 @@ local function main(character, mode)
                 local bot, xc, dl = (p.c.X - p.size.X * 0.5) * S, 0.37 * S, tgrow * S
                 if vx <= xc then vx = bot + (vx - bot) * ((xc + dl - bot) / (xc - bot)) else vx = vx + dl end
             end
-            vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz))
+            if lod then -- low version: vertices snapped to a coarse grid, close ones merge
+                local cs = lod
+                local key = math.floor(vx / cs + 0.5) .. "," .. math.floor(vy2 / cs + 0.5) .. "," .. math.floor(vz / cs + 0.5)
+                local rep0 = lod_cl[key]
+                if rep0 then vid[i] = rep0 else vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz)); lod_cl[key] = vid[i] end
+            else
+                vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz))
+            end
             o += 6
         end
         local nuv = u16(buf, o); o += 2
@@ -1976,13 +1984,15 @@ local function main(character, mode)
             local vb, ub, nb = u16(buf, o + 6) + 1, u16(buf, o + 8) + 1, u16(buf, o + 10) + 1
             local vc, uc, nc = u16(buf, o + 12) + 1, u16(buf, o + 14) + 1, u16(buf, o + 16) + 1
             o += 18
-            local f = em:AddTriangle(vid[va], vid[vb], vid[vc])
-            em:SetFaceUVs(f, { uid[ua], uid[ub], uid[uc] })
-            em:SetFaceNormals(f, { nid[na], nid[nb], nid[nc] })
-            faces[#faces + 1] = { f, { uid[ua], uid[ub], uid[uc] }, { muv[na], muv[nb], muv[nc] } }
+            if not (lod and (vid[va] == vid[vb] or vid[vb] == vid[vc] or vid[va] == vid[vc])) then
+                local f = em:AddTriangle(vid[va], vid[vb], vid[vc])
+                em:SetFaceUVs(f, { uid[ua], uid[ub], uid[uc] })
+                em:SetFaceNormals(f, { nid[na], nid[nb], nid[nc] })
+                faces[#faces + 1] = { f, { uid[ua], uid[ub], uid[uc] }, { muv[na], muv[nb], muv[nc] } }
+            end
         end
         local mp = _M.AssetService:CreateMeshPartAsync(Content.fromObject(em))
-        CFG.MeshRef[mp] = { em = em, faces = faces, metal = false }
+        if not lod then CFG.MeshRef[mp] = { em = em, faces = faces, metal = false } end
         pcall(function() mp.DoubleSided = true end)
         if CFG.TextureId ~= "" then
             mp.TextureID = CFG.TextureId
@@ -1991,6 +2001,24 @@ local function main(character, mode)
         end
         return mp
     end
+    -- LOW-POLY MARIO (from LowPoly_Mario_Rig.fbx, fitted onto the 15 body pieces; uses the same body texture)
+    _M.LOW_PARTS = {
+        ["Butt"] = "AAv/zRyk7znthQVUEsb/zRtPE/nu6Qip26bsueNcEGEQsgip26YSFgVUEsYTR+QHD5QRfeVc4aTuHeVc4aT/zeNcJFoAEsv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AAASnlEDgQP9fwX9YlEDYlECnlECfwL7gQL8AIH8AIH7AOuDAFmlAOuDXftXA4H90SFxLyFxpPxYABIAAAAAAAAAAQAAAAAAAgAAAAAAAQABAAEAAwABAAEABAABAAEABQACAAIABgACAAIABwACAAIAAAADAAMAAgADAAMABgADAAMABgAEAAQABQAEAAQAAAAEAAQAAAAFAAUAAwAFAAUAAQAFAAUABwAGAAYACAAGAAYABQAGAAYAAwAHAAcACQAHAAcABAAHAAcACAAIAAgABwAIAAgACgAIAAgABAAJAAkACQAJAAkACAAJAAkABQAKAAoACQAKAAoAAwAKAAoAAwALAAsAAAALAAsABQALAAsABQAMAAwACAAMAAwACQAMAAwACgANAA0ABwANAA0ABgANAA0ACgAOAA4ABAAOAA4ACAAOAA4AAgAPAA8AAQAPAA8ACgAPAA8ABgAQABAAAgAQABAACgAQABAAAQARABEABAARABEACgARABEA",
+        ["Torso"] = "ABDgmwqn3gnvoh3t/88CahJu4FYEkBs4/8/gmwqnIfcCahJuH6rgm+TIHuXgm+TI4RsEkOIT48vgmxri/88EkOITHDUfZe2S77AfZe2SEFAXWAWU6SoXWAWUFtYeUgr9/88AHMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAG9rT+R9107nD/zwAw/88AMP/PADD/zwAy/88AMP/PADD/zwAw/88AMv/PAAAHOpxyhB53epxNhB5I4EAAPaBAIEAAPaBAAn2foEAAAv3fulxNulxygv3ggn2gjKLADKLAEpi4EpiIEBlKy76ijj0jkBl1HQc1jj0ci76dn8FAHUcKgAcAAAAAAAAAAEAAAAAAAIAAAAAAAMAAQABAAIAAQABAAEAAQABAAQAAgACAAUAAgACAAEAAgACAAEAAwADAAUAAwADAAMAAwADAAYABAAEAAAABAAEAAcABAAEAAcABQAFAAgABQAFAAYABQAFAAYABgAGAAQABgAGAAkABgAGAAgABwAHAAoABwAHAAYABwAHAAQACAAIAAYACAAIAAoACAAIAAYACQAJAAkACQAJAAAACQAJAAUACgAKAAQACgAKAAoACgAKAAkACwALAAQACwALAAEACwALAAEADAAMAAAADAAMAAkADAAMAAgADQANAAAADQANAAIADQANAAgADgAOAAcADgAOAAAADgAOAAoADwAPAAgADwAPAAsADwAPAAsAEAAQAAwAEAAQAAoAEAAQAA0AEQARAAIAEQARAAMAEQARAAMAEgASAAUAEgASAA4AEgASAA4AEwATAA8AEwATAAMAEwATAAgAFAAUAAIAFAAUAA0AFAAUAA0AFQAVAAsAFQAVAAgAFQAVAAMAFgAWAA8AFgAWAA0AFgAWAAsAFwAXAA0AFwAXAA8AFwAXAAoAGAAYAAwAGAAYAA4AGAAYAAoAGQAZAA4AGQAZAAUAGQAZAAwAGgAaAAsAGgAaAA8AGgAaAA8AGwAbAA4AGwAbAAwAGwAb",
+        ["Left Arm Color"] = "AAYNbvL3Banx3fYcBOjyNwR/9Q4OIw0JDZbyNw0JCpEOIwKy8moACMP/PADD/zwAw/88AMP/PADD/zwAw/88AMP/PADD/zwAAAj4oqvz4nv423nyn7B//AGBAv8Dd9MFdtEACAAAAAAAAAABAAAAAAACAAAAAAADAAEAAQAEAAEAAQABAAEAAQAAAAIAAgADAAIAAgABAAIAAgAFAAMAAwAAAAMAAwACAAMAAwADAAQABAAAAAQABAAFAAQABAACAAUABQABAAUABQAEAAUABQADAAYABgAFAAYABgACAAYABgADAAcABwACAAcABwAEAAcABwAA",
+        ["Left Forearm"] = "AAYNZ/UrBR3ymfbnBLnymQPm9o8NZwrVCwTymQrVCXENZwMI9PwACMP/PADD/zwAw/88AMP/PADD/zwAw/88AMP/PADD/zwAAAj7oqr543v833r4oK1/AACBAAACeNYBd9QACAAAAAAAAAABAAAAAAACAAAAAAADAAEAAQAEAAEAAQABAAEAAQAAAAIAAgADAAIAAgABAAIAAgAFAAMAAwAAAAMAAwACAAMAAwADAAQABAAAAAQABAAFAAQABAACAAUABQABAAUABQAEAAUABQAEAAYABgADAAYABgAFAAYABgAEAAcABwAFAAcABwACAAcABwAA",
+        ["Left Hand"] = "AAfqGgTt9srpDQcqDowMFhmF8mwLvQVfEunzNuZ7DRcW8/d+7RfzNufT7ZMACuv/PADr/zwA6/88AOv/PADr/zwA6/88AOv/PADr/zwA6/88AOv/PAAACr1r8/1sQ1WyNvAhh+kMhDOM+/D1fXgjF4fb/ofa/gAKAAAAAAAAAAEAAAAAAAIAAAAAAAEAAQABAAMAAQABAAIAAQABAAQAAgACAAUAAgACAAMAAgACAAAAAwADAAUAAwADAAYAAwADAAAABAAEAAIABAAEAAUABAAEAAQABQAFAAYABQAFAAUABQAFAAMABgAGAAEABgAGAAQABgAGAAIABwAHAAMABwAHAAUABwAHAAAACAAIAAYACAAIAAQACAAIAAQACQAJAAEACQAJAAAACQAJ",
+        ["Right Arm Color"] = "AAYNlg0JCugN9PYcBSsNlgR/9RjyDAKy8mryavL3Be/yDA0JDZYACMP/PADD/zwAw/88AMP/PADD/zwAw/88AMP/PADD/zwAAAh/Av+B/gEOnrEH3HoM4XsIoqv7dtL9d9MACAAAAAAAAAABAAAAAAACAAAAAAADAAEAAQAEAAEAAQAFAAEAAQACAAIAAgAEAAIAAgADAAIAAgABAAMAAwAFAAMAAwAEAAMAAwABAAQABAAAAAQABAAFAAQABAACAAUABQABAAUABQAEAAUABQAFAAYABgAAAAYABgACAAYABgAFAAcABwACAAcABwADAAcABwAA",
+        ["Right Forearm"] = "AAYNZwrV/N0NZ/r5CzMNZ/Ur9M3y/glJ+/jymftcCWjy/va39M0ACMP/PADD/zwAw/88AMP/PADD/zwAw/88AMP/PADD/zwAAAh/AAD4VV78hSD5hBz7WFsDLooBLImBAf0ACAAAAAAAAAABAAAAAAACAAAAAAADAAEAAQABAAEAAQAAAAEAAQAEAAIAAgACAAIAAgABAAIAAgAEAAMAAwAFAAMAAwACAAMAAwADAAQABAAEAAQABAABAAQABAACAAUABQAFAAUABQADAAUABQACAAYABgADAAYABgAAAAYABgAFAAcABwAEAAcABwADAAcABwAA",
+        ["Right Hand"] = "AAfpawXRCfbvXASS7RfvXOaq9lQR1PovEukWlRlWCRgV/QSS7RcL4+mS9XYACuv/PADr/zwA6/88AOv/PADr/zwA6/88AOv/PADr/zwA6/88AOv/PAAACoT459a6YvEoeABmtHzp9HfbGc508Q2RPADahwDbhwAKAAAAAAAAAAEAAAAAAAIAAAAAAAAAAQABAAIAAQABAAMAAQABAAQAAgACAAAAAgACAAMAAgACAAQAAwADAAUAAwADAAEAAwADAAQABAAEAAMABAAEAAYABAAEAAUABQAFAAQABQAFAAYABQAFAAAABgAGAAQABgAGAAEABgAGAAMABwAHAAIABwAHAAYABwAHAAEACAAIAAUACAAIAAYACAAIAAYACQAJAAIACQAJAAEACQAJ",
+        ["Left Thigh Color"] = "AAgYDRK68p0UWu2q7aTrphGO9UoXhhK6DifrHxGOCxgT0u1GElzn8/PoDonoevPo8XcADMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AAAM+BKC/X8A9w9+9xB+/X8A9xGCfvMCfvQCgg3+gg797oL+7YIAAAwAAAAAAAAAAQAAAAAAAgAAAAAAAwABAAEAAAABAAEABAABAAEABQACAAIAAwACAAIABAACAAIABAADAAMABgADAAMABQADAAMAAAAEAAQAAgAEAAQABAAEAAQAAQAFAAUABwAFAAUAAgAFAAUAAQAGAAYAAAAGAAYABQAGAAYAAAAHAAcAAwAHAAcABQAHAAcABgAIAAgABAAIAAgABwAIAAgABAAJAAkAAgAJAAkABwAJAAkABQAKAAoABwAKAAoAAQAKAAoABQALAAsABgALAAsABwALAAsA",
+        ["Left Leg"] = "AAjw8w7fCtMPDe9LEIYRcRC1DFgRcRC186jw8w7f9MsPiO9L73rvCfL38WDuj/L3DqAADMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AAAM+RB++X8A+xCC+hCC+X8A+xJ+gQn+gQsAf/kCf/cA8oIA8oIAAAwAAAAAAAAAAQAAAAAAAgAAAAAAAAABAAEAAgABAAEAAwABAAEABAACAAIAAwACAAIABQACAAIABQADAAMABgADAAMABAADAAMAAwAEAAQABAAEAAQAAAAEAAQAAAAFAAUABwAFAAUAAQAFAAUABwAGAAYABAAGAAYABgAGAAYABwAHAAcAAAAHAAcABAAHAAcABQAIAAgAAwAIAAgAAQAIAAgAAwAJAAkAAgAJAAkAAQAJAAkABgAKAAoABQAKAAoAAQAKAAoAAQALAAsABwALAAsABgALAAsA",
+        ["Left Shoe"] = "AAgdE+2kEBQb0u3F7mkc2xJc7UYeHBI7ErrjJfFADjDh5PFh8W/t3g/274vuig+OENYADOP/PADj/zwA4/88AOP/PADj/zwA4/88AOP/PADj/zwA4/88AOP/PADj/zwA4/88AAAMf/z7f/38+/d/+vqB+/d/+fyB+X8Bii4D+IEA+IEAiSwF+n8CAAwAAAAAAAAAAQAAAAAAAgAAAAAAAwABAAEAAAABAAEAAgABAAEABAACAAIAAAACAAIAAwACAAIABQADAAMABgADAAMAAgADAAMABwAEAAQABAAEAAQAAwAEAAQABQAFAAUAAgAFAAUAAQAFAAUAAgAGAAYABwAGAAYAAwAGAAYABQAHAAcABwAHAAcABgAHAAcABQAIAAgAAQAIAAgAAAAIAAgAAAAJAAkABAAJAAkABQAJAAkABQAKAAoABAAKAAoABwAKAAoAAgALAAsABgALAAsABwALAAsA",
+        ["Right Thigh Color"] = "AAgOPBJ78QUPNxLpDi4YDfFjEi0WlPD17dPpbA959dDp6g/nC2Po7u3zDvvn8+0X82sADMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AAAMeyD7ex/79X/+9n/+CYEEC4EB7wiCgQUD9gx+9g5+gQQE8AmCAAwAAAAAAAAAAQAAAAAAAgAAAAAAAwABAAEAAAABAAEAAgABAAEAAAACAAIABAACAAIABQACAAIAAAADAAMABQADAAMAAQADAAMAAgAEAAQABgAEAAQABwAEAAQAAgAFAAUABwAFAAUAAwAFAAUABAAGAAYAAAAGAAYAAwAGAAYABQAHAAcABAAHAAcABwAHAAcAAgAIAAgAAQAIAAgABQAIAAgABQAJAAkABgAJAAkAAgAJAAkABQAKAAoABwAKAAoABgAKAAoABAALAAsAAwALAAsABwALAAsA",
+        ["Right Leg"] = "AAju2vM0D1/uYPRF8cgOSvBc73oPPu9LEIYRJhC19HkRoA//DRHwwg44DEzwwg7u9mUADMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AMv/PADL/zwAy/88AAAM8IL88YL8f/X9f/b8gQsAgQkC+haD+X8E/Q9+/A5++X8E9xSDAAwAAAAAAAAAAQAAAAAAAgAAAAAAAgABAAEAAwABAAEAAAABAAEAAgACAAIABAACAAIABQACAAIAAgADAAMABQADAAMAAwADAAMABgAEAAQABwAEAAQAAQAEAAQAAAAFAAUABgAFAAUAAQAFAAUAAgAGAAYAAQAGAAYABwAGAAYABwAHAAcABgAHAAcABQAHAAcABgAIAAgAAAAIAAgAAwAIAAgAAwAJAAkABQAJAAkABgAJAAkABQAKAAoABAAKAAoABwAKAAoABAALAAsAAgALAAsABwALAAsA",
+        ["Right Shoe"] = "AAjm9PAHDGrmKw/5DEHh5BIt7lgYg/NVEosXuQ7fEmIeHPF/7Z4dUhHP7XXiru3T7oEADOP/PADj/zwA4/88AOP/PADj/zwA4/88AOP/PADj/zwA4/88AOP/PADj/zwA4/88AAAMgv0S8AB+fgQTfQMT8AB+gv0SAX8KB4EIAn8JCIEH/v+B/v+BAAwAAAAAAAAAAQAAAAAAAgAAAAAAAAABAAEAAwABAAEABAABAAEABAACAAIAAwACAAIABQACAAIABQADAAMABgADAAMABAADAAMAAQAEAAQAAAAEAAQABAAEAAQABwAFAAUAAAAFAAUAAgAFAAUABgAGAAYAAgAGAAYABAAGAAYABwAHAAcAAwAHAAcAAAAHAAcAAgAIAAgAAQAIAAgABAAIAAgABwAJAAkABQAJAAkAAwAJAAkAAgAKAAoABQAKAAoABwAKAAoAAgALAAsABgALAAsABQALAAsA",
+        ["Head"] = "ABczORO1EtsO+h8g/JYEnwv5IN0zORO17SUEnwv53yMMwh8g/9LvLCc6C6zvLCc69FTbMxBk3J/e5ium/9LMxxdk/9LbMxBkI2HxZDfOC6zhHjpi/9LxZDfO9FTRN+K4HDLRN+K4484FvOH7MWMFvOH7zp3kFNgJHOry38VA/9LkFNgJ4xYPWTrA/9IAKm+E5E9O6uSEXxXfH6vZ35mSP+A/0/88ANP/PAAgOqEJGCqq5CCAoOTT/zwAGQWrCdP/PADT/zwA0/88ANP/PADT/zwA0/88ANP/PADT/zwA21nyNNP/PADT/zwA2UTxycP/PADD/zwAw/88AMP/PADD/zwAw/88AMP/PADD/zwAw/88AMP/PADD/zwA2/88AMP/PADD/zwA2/88ANv/PADT/zwA0/88AAAq/3A7A2q6JnkANV5DNF68InoAD1Si5mS2qU7N5WRKD1ReqU4ztwtntwpouAuYuQqXFH0AghEAghEAjREyBet9gfUAjRHNBeuDXqoAGy6NXqoAGy5zuSVj+JRCaroAuSWd+JS+fPTodwTUnLEAe/sgfPQYwZEAwZEA+Pt/+PuBACoAAAAAAAAAAQAAAAAAAgAAAAAAAwABAAEABAABAAEAAQABAAEAAwACAAIAAQACAAIAAAACAAIAAgADAAMABQADAAMABgADAAMABwAEAAQABQAEAAQABAAEAAQABwAFAAUABgAFAAUABQAFAAUABwAGAAYABAAGAAYACAAGAAYACAAHAAcACQAHAAcABwAHAAcACAAIAAgACgAIAAgACQAIAAgABgAJAAkACQAJAAkACwAJAAkACwAKAAoAAgAKAAoABgAKAAoACQALAAsACgALAAsACwALAAsADAAMAAwADQAMAAwACQAMAAwABgANAA0ADAANAA0ACQANAA0ACQAOAA4ADQAOAA4ADgAOAA4ACQAPAA8ADgAPAA8ABwAPAA8ADgAQABAADQAQABAADAAQABAADgARABEADAARABEABgARABEABwASABIADgASABIABgASABIACwATABMACgATABMADwATABMAAgAUABQACwAUABQADwAUABQADwAVABUACgAVABUAEAAVABUAEAAWABYACgAWABYACAAWABYAEAAXABcACAAXABcABAAXABcAAwAYABgAAAAYABgAEQAYABgABAAZABkAAwAZABkAEgAZABkAEgAaABoAAwAaABoAEQAaABoAEQAbABsAAAAbABsAAgAbABsAEwAcABwAEQAcABwAAgAcABwAEwAdAB0AFAAdAB0AEQAdAB0AFAAeAB4AEgAeAB4AEQAeAB4ABAAfAB8AEgAfAB8AFQAfAB8AEgAgACAAFAAgACAAFQAgACAABQAhACEAFgAhACEABAAhACEAFgAiACIAAQAiACIABAAiACIAFQAjACMAFAAjACMAEwAjACMAFgAkACQAAgAkACQAAQAkACQAFgAlACUABQAlACUAAgAlACUAEwAmACYADwAmACYAEAAmACYAEwAnACcAEAAnACcAFQAnACcAAgAoACgADwAoACgAEwAoACgAFQApACkAEAApACkABAApACkA",
+    }
     _M.meshByBone = {}
     for _, p in ipairs(_M.MESH_PARTS) do _M.meshByBone[p.bone] = p end
     for _, name in ipairs(ROT) do
@@ -2047,6 +2075,65 @@ local function main(character, mode)
         piece[name] = part
     end
     _M.groundAdj = -EASY.LowerModel
+    -- DISTANCE MODEL (classic Mario only): far away, or walking far away, he swaps to a low-poly version of his model.
+    -- Idle at a medium distance he still looks normal; really far away he is low even when standing.
+    if not (PK.luigi or PK.kit or PK.stant or PK.smgyan) then
+        task.spawn(function()
+            local lows, isLow = {}, false
+            local function bake()
+                for name, mp in pairs(piece) do
+                    local p = _M.meshByBone[name]
+                    if p and not p.block and CFG.MeshRef[mp] then
+                        local ld = _M.LOW_PARTS[name]
+                        local ok, res
+                        if ld then
+                            ok, res = pcall(_M.buildMesh, { bone = name, d = ld })
+                            if ok and res then CFG.MeshRef[res] = nil end -- the low copy is not edited (no blink / glow faces)
+                        else
+                            ok, res = pcall(_M.buildMesh, p, math.max(p.size.X, p.size.Y, p.size.Z) * S / 6)
+                        end
+                        if ok and res then lows[mp] = res end
+                    end
+                end
+            end
+            local function setLow(on)
+                for mp, lowmp in pairs(lows) do
+                    local ref = CFG.MeshRef[mp]
+                    if mp.Parent and ref then
+                        local sz = mp.Size
+                        pcall(function()
+                            if on then
+                                mp:ApplyMesh(lowmp)
+                            else
+                                local hi = _M.AssetService:CreateMeshPartAsync(Content.fromObject(ref.em))
+                                mp:ApplyMesh(hi); hi:Destroy()
+                            end
+                        end)
+                        pcall(function() mp.Size = sz end)
+                    end
+                end
+                isLow = on
+            end
+            while marioModel.Parent do
+                task.wait(0.3)
+                local cam = workspace.CurrentCamera
+                if cam and root and root.Parent then
+                    local want = false
+                    if shared.M64LOD ~= false then
+                        local d = (cam.CFrame.Position - root.Position).Magnitude
+                        local moving = root.AssemblyLinearVelocity.Magnitude > 3
+                        local lim = moving and 70 or 150
+                        if isLow then lim = lim * 0.9 end -- small margin so he does not flicker
+                        want = d > lim
+                    end
+                    if want ~= isLow then
+                        if want and next(lows) == nil then pcall(bake) end
+                        if want and next(lows) == nil then isLow = false else setLow(want) end
+                    end
+                end
+            end
+        end)
+    end
     -- ALWAYS-BRIGHT FACE PARTS (classic Mario and Luigi): the eyes, the hair / sideburns / mustache, the overall buttons and the emblem on
     -- the cap are painted into Mario's one body texture, so the night made them dark like everything else. Here a see-through copy of just
     -- those pictures sits on top of the body and ignores the lights (it glows by its own picture), so in the dark they look exactly
@@ -4068,6 +4155,15 @@ local function main(character, mode)
             play(LOOK_SEQ[lookIdx], 1, 0.05)
         end
     end
+    -- 2 wedges or less on the power meter (same formula as the meter)
+    function _M.lowHP()
+        local hp = humanoid.Health / math.max(humanoid.MaxHealth, 1)
+        return hp > 0 and math.ceil(hp * 8 - 1e-4) <= 2
+    end
+    -- call this when Mario gets a coin / heart etc: shared.M64Heal(amount in health points)
+    shared.M64Heal = function(n)
+        pcall(function() humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + (n or humanoid.MaxHealth * 0.25)) end)
+    end
     CFG.FirstPerson = function()
         if _M.lookOn then return true end
         local cam = workspace.CurrentCamera
@@ -5497,16 +5593,29 @@ local function main(character, mode)
                                 groundDrive(0, faceYaw)
                                 if not busy() then
                                     if carried then play("hold_idle", 1, 0.15)
-                                    elseif idleTime > CFG.SleepAfter then
+                                    elseif _M.lowHP() then
+                                        -- 2 wedges or less: tired idle (back to the normal idle once he is healed)
+                                        _M.sleeping = false
                                         lookIdx = 0
-                                        play("sleep_idle", 1, 0.2)
+                                        play("tired_idle", 1, 0.2)
+                                    elseif idleTime > CFG.SleepAfter then
+                                        -- long idle: he crouches down and sleeps
+                                        lookIdx = 0
+                                        _M.sleeping = true
+                                        if curName ~= "start_crouching" and curName ~= "crouching" then
+                                            play("start_crouching", 0.7, 0.2)
+                                        else
+                                            play("crouching", 1, 0.1)
+                                        end
                                     else
+                                        _M.sleeping = false
                                         idleAnim()
                                     end
                                 end
                             else
                                 idleTime = 0
                                 nextLook = 5
+                                _M.sleeping = false
                                 if newState == "Walk" and CFG.StairAssist then CFG.StairAssist(wantYaw) end
                                 local wsY, wsM, dv = nil, nil, fVel
                                 if newState == "Walk" and not carried and CFG.WallSlide then wsY, wsM = CFG.WallSlide(wantYaw) end
@@ -5745,15 +5854,25 @@ local function main(character, mode)
                     setState("Idle")
                 end
             elseif state == "Swim" then
-                humanoid.WalkSpeed = 16
-                humanoid:Move(wantYaw and move or Vector3.zero, false)
-                humanoid.Jump = jumpHeld()
+                -- SM64 swimming: each A press = one breaststroke push forward, then he glides to a stop
+                local sw = _M.sw
+                if not sw then sw = { t = -1, h = 0 }; _M.sw = sw end
+                if fresh("jump") then eat("jump"); sw.t = os.clock() end
+                local k = math.clamp(1 - (os.clock() - sw.t) / 0.9, 0, 1)
+                sw.h = jumpHeld() and (sw.h + dt) or 0
+                humanoid.WalkSpeed = 3 + 15 * k
+                humanoid.Jump = sw.h > 0.45 -- hold A a bit longer to float up / climb out
                 if wantYaw then
                     local d = angDiff(faceYaw, wantYaw)
                     faceYaw += math.clamp(d, -math.rad(360) * dt, math.rad(360) * dt)
                     moveYaw = faceYaw
-                    play("swim", 1, 0.15)
+                end
+                if k > 0 then
+                    local look = root.CFrame.LookVector
+                    humanoid:Move(Vector3.new(look.X, 0, look.Z), false)
+                    play("swim", 1 + k * 0.5, 0.1)
                 else
+                    humanoid:Move(Vector3.zero, false)
                     play("swim_idle", 1, 0.2)
                 end
             end
@@ -7149,12 +7268,12 @@ local function main(character, mode)
                         if not air then lastVy = 0 else lastVy = vy end
                         prevState = st
                         -- snoring: breathe in, breathe out, pause
-                        if curName == "sleep_idle" then
+                        if _M.sleeping == true then
                             snoreT -= dt
                             if snoreT <= 0 then
                                 snoreT = 3.4
                                 sfx("snore1", 0.7)
-                                task.delay(1.05, function() if curName == "sleep_idle" and character.Parent then sfx("snore2", 0.7) end end)
+                                task.delay(1.05, function() if _M.sleeping == true and character.Parent then sfx("snore2", 0.7) end end)
                             end
                         else
                             snoreT = 0.6
@@ -8058,6 +8177,7 @@ local function main(character, mode)
                 { "Play as Stant", function() return PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true end, function() local on = (PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true); PC.Stant = not on; if PC.Stant then PC.Luigi = false; PC.Kit = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true then return "Character: STANT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or "MARIO")) .. "  (tap = Stant)" end },
                 { "Play as SMGyan", function() return PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true end, function() local on = (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true); PC.SMGyan = not on; if PC.SMGyan then PC.Luigi = false; PC.Kit = false; PC.Stant = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true then return "Character: SMGYAN  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and "STANT" or "MARIO"))) .. "  (tap = SMGyan)" end },
                 { "Play as The Kit", function() return PC.Kit == true and PC.Luigi ~= true end, function() PC.Kit = not (PC.Kit == true); if PC.Kit then PC.Luigi = false; PC.Stant = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Kit == true and PC.Luigi ~= true then return "Character: THE KIT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or "MARIO") .. "  (tap = The Kit)" end },
+                { "Low model when far", function() return shared.M64LOD ~= false end, function() shared.M64LOD = not (shared.M64LOD ~= false) end, nil, function() return (shared.M64LOD ~= false) and "Low model when far: ON  (Mario changes to a simple model when far away or walking far)" or "Low model when far: OFF" end },
                 { "Glow in the dark", function() return shared.M64Glow ~= false end, function() shared.M64Glow = not (shared.M64Glow ~= false); if shared.M64LitApply then pcall(shared.M64LitApply) end end, nil, function() return (shared.M64Glow ~= false) and "Glow in the dark: ON  (eyes, buttons, emblem, The Kit, SMGyan's face stay bright)" or "Glow in the dark: OFF  (original textures, lit like the world)" end },
                 { "Others See My Animations (R15)", function() return _M.mimicOn ~= false end,
                     function() _M.mimicOn = not (_M.mimicOn ~= false); shared.M64MimicEnabled = _M.mimicOn end,
@@ -9570,7 +9690,7 @@ local function main(character, mode)
                         local ov = (not PK.netpeer and PC.FaceLock) or character:GetAttribute("M64Face")
                         if PK.netpeer and character:GetAttribute("M64ManualFace") ~= true then
                             if ov == 1 then ov = nil end
-                            if curName == "sleep_idle" or curName == "hurt_front" or curName == "hurt_back"
+                            if _M.sleeping == true or curName == "hurt_front" or curName == "hurt_back"
                                 or curName == "hurt_back_2" or curName == "ground_bonk" or curName == "water_drown"
                                 or curName == "sand_drown" or curName == "ground_pound_landing" then
                                 ov = 3
@@ -9585,7 +9705,7 @@ local function main(character, mode)
                             blinkAt = nil
                             nextBlink = now + 1.5
                         else
-                            if st == "Bonk" or st == "AirBonk" or st == "Hurt" or st == "Grabbed" or st == "Squish" or curName == "sleep_idle" or curName == "ground_pound_landing" then
+                            if st == "Bonk" or st == "AirBonk" or st == "Hurt" or st == "Grabbed" or st == "Squish" or _M.sleeping == true or curName == "ground_pound_landing" then
                                 want = 3
                             elseif PC.Enabled and PC.AutoFaces and (string.find(st, "Punch") or string.find(st, "Kick") or string.find(st, "Dive") or string.find(st, "GP") or string.find(st, "Pound") or string.find(st, "Slide")) then
                                 want = 7
@@ -9672,7 +9792,7 @@ local function main(character, mode)
                         local ov = (not PK.netpeer and PC.FaceLock) or character:GetAttribute("M64Face")
                         if PK.netpeer and character:GetAttribute("M64ManualFace") ~= true then
                             if ov == 1 then ov = nil end
-                            if curName == "sleep_idle" or curName == "hurt_front" or curName == "hurt_back"
+                            if _M.sleeping == true or curName == "hurt_front" or curName == "hurt_back"
                                 or curName == "hurt_back_2" or curName == "ground_bonk" or curName == "water_drown"
                                 or curName == "sand_drown" or curName == "ground_pound_landing" then
                                 ov = 3
@@ -9687,7 +9807,7 @@ local function main(character, mode)
                             blinkAt = nil
                             nextBlink = now + 1.5
                         else
-                            if st == "Bonk" or st == "AirBonk" or st == "Hurt" or st == "Grabbed" or st == "Squish" or curName == "sleep_idle" or curName == "ground_pound_landing" then
+                            if st == "Bonk" or st == "AirBonk" or st == "Hurt" or st == "Grabbed" or st == "Squish" or _M.sleeping == true or curName == "ground_pound_landing" then
                                 want = 3
                             elseif PC.Enabled and PC.AutoFaces and (string.find(st, "Punch") or string.find(st, "Kick") or string.find(st, "Dive") or string.find(st, "GP") or string.find(st, "Pound") or string.find(st, "Slide")) then
                                 want = 7
