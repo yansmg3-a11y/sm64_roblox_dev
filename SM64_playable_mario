@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-17" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261202-18" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2177,7 +2177,7 @@ local function main(character, mode)
                     glowImg:WritePixelsBuffer(Vector2.new(cx + 96, 96), Vector2.new(96, 96), region(tiles[name], true))
                 end
                 put("mustache", 288); put("logo", 576); put("eyes_open", 0)
-                local face = { base = Content.fromObject(baseImg), cur = "eyes_open", part = headPart }
+                local face = { base = Content.fromObject(baseImg), cur = "eyes_open", part = headPart, born = os.clock() }
                 function face.setEye(name)
                     if name ~= face.cur and tiles[name] then face.cur = name; put(name, 0) end
                 end
@@ -2201,6 +2201,43 @@ local function main(character, mode)
                 ov.Parent = marioModel
                 face.ov = ov
                 return face
+            end
+            -- BLACK HEAD FIX: after the low <-> normal swap a piece could end up with an empty / destroyed texture (= black head).
+            -- texValid() checks a texture is really usable; healTex() puts the last good one back (or the shared body texture).
+            local goodTex = {}
+            local function texValid(tc)
+                if not tc then return false end
+                local ok, st = pcall(function() return tc.SourceType end)
+                if not ok or st == Enum.ContentSourceType.None then return false end
+                if st == Enum.ContentSourceType.Object then
+                    local okO, o = pcall(function() local ob = tc.Object; local _ = ob.Size; return ob end)
+                    return okO and o ~= nil
+                end
+                return true
+            end
+            local function isLowFaceTex(tc)
+                if not lowFace then return false end
+                local a, b
+                pcall(function() a = tc.Object end)
+                pcall(function() b = lowFace.base.Object end)
+                return a ~= nil and a == b
+            end
+            local function healTex()
+                for mp in pairs(lows) do
+                    if mp.Parent and not mp:FindFirstChildOfClass("SurfaceAppearance") then -- (Metal Mario uses its own surface: leave it alone)
+                        local tc, tid
+                        pcall(function() tc = mp.TextureContent end)
+                        pcall(function() tid = mp.TextureID end)
+                        local hasId = tid ~= nil and tid ~= ""
+                        if texValid(tc) and not isLowFaceTex(tc) then
+                            goodTex[mp] = tc
+                        elseif not hasId or isLowFaceTex(tc) then
+                            local fix = goodTex[mp]
+                            if not texValid(fix) then fix = _M.textureContent end
+                            if texValid(fix) then pcall(function() mp.TextureContent = fix end) end
+                        end
+                    end
+                end
             end
             local function setLow(on)
                 for mp, lowmp in pairs(lows) do
@@ -2245,11 +2282,12 @@ local function main(character, mode)
                     end
                 end
                 isLow = on
+                if not on then pcall(healTex) end
             end
             local function updateLowFace()
                 if not lowFace then return end
                 local mp = lowFace.part
-                local show = isLow and mp.Parent ~= nil and mp.Transparency < 0.5 and shared.M64Glow ~= false
+                local show = isLow and mp.Parent ~= nil and mp.Transparency < 0.5 and shared.M64Glow ~= false and os.clock() - (lowFace.born or 0) > 0.5 -- (stays hidden for a moment while its picture loads, a half-loaded glow picture draws solid black)
                 lowFace.ov.Transparency = show and 0 or 1
                 if isLow then
                     local okI, idx = pcall(function() return _M.lowEyeIdx and _M.lowEyeIdx() end)
@@ -2264,8 +2302,7 @@ local function main(character, mode)
                     local want = false
                     if shared.M64LOD ~= false then
                         local d = (cam.CFrame.Position - root.Position).Magnitude
-                        local moving = root.AssemblyLinearVelocity.Magnitude > 3
-                        local lim = moving and 70 or 150
+                        local lim = tonumber(shared.M64LODDist) or 100 -- studs from the camera where he turns into the low Mario (one distance, standing or moving)
                         if isLow then lim = lim * 0.9 end -- small margin so he does not flicker
                         want = d > lim
                     end
@@ -2273,6 +2310,7 @@ local function main(character, mode)
                         if want and next(lows) == nil then pcall(bake) end
                         if want and next(lows) == nil then isLow = false else setLow(want) end
                     end
+                    if not isLow then pcall(healTex) end
                     pcall(updateLowFace)
                 end
             end
@@ -4359,6 +4397,7 @@ local function main(character, mode)
     local dead = false
     local function setState(s)
         state = s
+        _M.stateSeq = (_M.stateSeq or 0) + 1 -- counts EVERY setState, also when the state stays the same (chained wall kicks / air kicks)
         _M.curState = s -- (the pose code above this point reads it for the big attack parts)
         stateTime = 0
         hitSet = {}
@@ -4760,6 +4799,7 @@ local function main(character, mode)
         if _M.FIT[kind] then
             sp = math.clamp(trackLength(an, 1) / math.max(2 * vy / CFG.NetG(), 0.2), 0.6, 2)
         end
+        if kind == "WallKick" then curName = nil end -- chained wall kicks: play the kick animation from the start again
         play(an, sp, 0.05)
     end
     -- lava boost (SM64): touching lava throws Mario high into the air, burning, then he lands hurt
@@ -5004,7 +5044,7 @@ local function main(character, mode)
                 moveYaw = faceYaw
                 play(carried and "hold_attack" or "first_punch", 1.2, 0.04)
             end
-        elseif AIR[state] and state ~= "AirKick" and state ~= "Dive" and state ~= "GPStart"
+        elseif AIR[state] and (state ~= "AirKick" or stateTime > 0.18) and state ~= "Dive" and state ~= "GPStart"
             and state ~= "GroundPound" and state ~= "AirBonk" then
             local speed = flat(hv).Magnitude
             local nearWall = false
@@ -5018,9 +5058,11 @@ local function main(character, mode)
             else
                 local saved = hv
                 local vy = root.AssemblyLinearVelocity.Y
+                local again = (state == "AirKick") -- a 2nd, 3rd... kick in a row: no extra lift, so he cannot hover forever
                 setState("AirKick")
                 hv = saved
-                root.AssemblyLinearVelocity = Vector3.new(hv.X, math.max(vy, 8), hv.Z)
+                root.AssemblyLinearVelocity = Vector3.new(hv.X, again and vy or math.max(vy, 8), hv.Z)
+                curName = nil -- restart the kick animation every time
                 play("air_kick", 1.9, 0.04)
             end
         end
@@ -6775,7 +6817,7 @@ local function main(character, mode)
                         -- Roblox stops drawing sky pieces that are too far from the camera (on phones about 1500 studs), so every piece is
                         -- kept at the SAME distance: pieces near the screen edges are slid toward the camera and shrunk by the same amount,
                         -- which looks exactly the same on screen but keeps them all inside the drawing distance
-                        local D = math.clamp(tonumber(opts.skyDist) or 1100, 300, SKY_DIST)
+                        local D = 600 -- the sky is ALWAYS at the nearest distance (600 studs): it never vanishes on phones
                         local W, H = 2 * D * th * 1.03, 2 * D * tv * 1.03 -- whole sky size in studs (a little bigger than the screen)
                         local cols, rows = math.max(1, math.ceil(W / SKY_CELL)), math.max(1, math.ceil(H / SKY_CELL))
                         local cw, ch = W / cols, H / rows -- one piece, in studs
@@ -8403,7 +8445,7 @@ local function main(character, mode)
                 { "Pipe spawn", function() return (shared.M64Opts or {}).pipeSpawn ~= false end, function() local o = shared.M64Opts or {}; o.pipeSpawn = not (o.pipeSpawn ~= false) end, nil, function() return "Pipe spawn " .. (((shared.M64Opts or {}).pipeSpawn ~= false) and "ON  (the pipe rises out of the ground and Mario jumps out of it, like the start of the game)" or "off") end },
                 { "2D Skybox", function() return opts.sky2d ~= false end, function() opts.sky2d = not (opts.sky2d ~= false) end, nil, function() return "2D Skybox " .. ((opts.sky2d ~= false) and "ON" or "off") end },
                 { "  Sky Style", function() return (opts.skyMode or "flat") == "inf" end, function() opts.skyMode = ((opts.skyMode or "flat") == "inf") and "flat" or "inf" end, nil, function() return ((opts.skyMode or "flat") == "inf") and "Sky Style:  INFINITE  (Roblox skybox, always behind everything)" or "Sky Style:  FLAT N64 PANEL  (very far, scrolls flat like the N64)" end },
-                { "  Sky Distance", function() return true end, function() local v = { 600, 1100, 1400 }; local cur = tonumber(opts.skyDist) or 1100; local i = 1; for k, x in ipairs(v) do if x == cur then i = k end end; opts.skyDist = v[i % #v + 1] end, nil, function() local d = tonumber(opts.skyDist) or 1100; return "Sky Distance:  " .. d .. " studs  (" .. ((d <= 600) and "near: safest" or ((d >= 1400) and "far: may vanish on phones" or "normal")) .. ")" end },
+                { "  Sky Distance", function() return true end, function() opts.skyDist = 600 end, nil, function() return "Sky Distance:  600 studs  (nearest, always)" end },
                 { "Side Bars", function() return (opts.sideBars or "edge") ~= "off" end, function() local m = opts.sideBars or "edge"; opts.sideBars = (m == "edge") and "43" or ((m == "43") and "off" or "edge") end, nil, function() local m = opts.sideBars or "edge"; return (m == "edge") and "Side Bars:  THIN  (hide the screen edges)" or ((m == "43") and "Side Bars:  4:3  (N64 picture)" or "Side Bars:  OFF") end },
                 { "  SM64 Side Bars", function() return opts.sideBarsSM64 == true end, function() opts.sideBarsSM64 = not (opts.sideBarsSM64 == true) end, nil, function() return "SM64 Side Bars " .. ((opts.sideBarsSM64 == true) and "ON  (blue, gold edge, power stars)" or "off  (plain black)") end },
                 { "SM64 Textures (test)", function() return opts.sm64tex == true end, function() opts.sm64tex = not (opts.sm64tex == true); if shared.M64TexApply then shared.M64TexApply() end end, nil, function() return "SM64 Textures (test) " .. ((opts.sm64tex == true) and "ON" or "off") end },
@@ -9463,12 +9505,17 @@ local function main(character, mode)
             local runT, skidT, sparkT, stepT = 0, 0, 0, 0.08
             local failures = 0
             local lastSfxState = state
+            local lastSfxSeq = _M.stateSeq or 0
             local function driver(dt)
                 if humanoid.Health <= 0 then
                     SFXX.spin:Stop(); SFXX.slide:Stop(); SFXX.scream:Stop(); SFXX.screaming = false; SFXX.fallT = 0
                     hideShadow() return
                 end
-                if state ~= lastSfxState then
+                -- wall kick -> wall kick (and air kick -> air kick) keeps the same state name, so the sound used to play only ONCE:
+                -- now every new kick counts, and its sound + voice plays again
+                local reEntered = _M.stateSeq ~= lastSfxSeq and (state == "WallKick" or state == "AirKick")
+                lastSfxSeq = _M.stateSeq
+                if state ~= lastSfxState or reEntered then
                     lastSfxState = state
                     if state == "Bonk" or state == "AirBonk" then -- bonk: a few stars pop out at the spot where he hit
                         stars(root.Position + dirOf(faceYaw) * 1.2 * U() + Vector3.new(0, CFG.ModelHeight * 0.45, 0), 7, 9, 1)
