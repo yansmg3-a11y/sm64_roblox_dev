@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-13" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+ shared.M64Build = "20261201-14" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -3122,8 +3122,17 @@ local function main(character, mode)
                             end
                         end
                         local tp = rel[tj].Position
-                        bestL = math.max(bestL, (rel[lj].Position - tp).Magnitude)
-                        bestR = math.max(bestR, (rel[rj].Position - tp).Magnitude)
+                        local dl, dr = rel[lj].Position - tp, rel[rj].Position - tp
+                        if refN == "Butt" and ix["Head"] then
+                            -- legs: both are about equally long, so measure only the HORIZONTAL reach (sideways from the body's up axis): the kicking foot swings out, the standing one stays under him
+                            local up = rel[ix["Head"]].Position - tp
+                            if up.Magnitude > 1e-4 then
+                                up = up.Unit
+                                dl, dr = dl - up * dl:Dot(up), dr - up * dr:Dot(up)
+                            end
+                        end
+                        bestL = math.max(bestL, dl.Magnitude)
+                        bestR = math.max(bestR, dr.Magnitude)
                     end
                     local res = (bestL > bestR) and nL or nR
                     _M.PHC[name] = res
