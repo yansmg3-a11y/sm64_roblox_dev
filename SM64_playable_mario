@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-10" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-11" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -3106,6 +3106,12 @@ local function main(character, mode)
                     bg.kind = st
                     bg.timer = (st == "Kick") and 6 or 4
                     bg.acc, bg.tickN, bg.pick, bg.fresh = 0, 0, nil, true
+                    -- punches ALWAYS alternate fists: if a punch just happened (within 1.2 s) this one uses the OTHER hand,
+                    -- whatever the state is called (a quick second press can start a new "Punch1" instead of "Punch2")
+                    bg.force = nil
+                    if st ~= "Kick" and bg.lastHand and os.clock() - (bg.lastT or -9) < 1.2 then
+                        bg.force = (bg.lastHand == "Left Hand") and "Right Hand" or "Left Hand"
+                    end
                 end
             end
             local curK, who = 1, nil
@@ -3118,10 +3124,8 @@ local function main(character, mode)
                     while bg.acc >= 1 / 30 and bg.timer > 0 do bg.acc -= 1 / 30; bg.timer -= 1; bg.tickN += 1 end
                 end
                 curK = TAB[bg.kind][bg.timer + 1] or 1
-                if bg.kind == "Punch2" and not bg.pick and bg.p1hand then
-                    bg.pick = (bg.p1hand == "Left Hand") and "Right Hand" or "Left Hand" -- second punch = the OTHER fist than punch 1
-                end
-                if curK > 1 and (bg.tickN <= 3 or not bg.pick) and not (bg.kind == "Punch2" and bg.pick) then -- the limb stretched out farthest from the body is the one that hits
+                if bg.kind ~= "Kick" and bg.force then bg.pick = bg.force end -- follow-up punch = the OTHER fist
+                if curK > 1 and (bg.tickN <= 3 or not bg.pick) and not (bg.kind ~= "Kick" and bg.force) then -- the limb stretched out farthest from the body is the one that hits
                     local a2, b2, ref = "Left Hand", "Right Hand", "Torso"
                     if bg.kind == "Kick" then a2, b2, ref = "Left Shoe", "Right Shoe", "Butt" end
                     local pr, pa, pb = piece[ref], piece[a2], piece[b2]
@@ -3133,7 +3137,7 @@ local function main(character, mode)
                     end
                 end
                 who = bg.pick
-                if bg.kind == "Punch1" and bg.pick then bg.p1hand = bg.pick end
+                if bg.kind ~= "Kick" and bg.pick then bg.lastHand = bg.pick; bg.lastT = os.clock() end
             end
             for _, name in ipairs({ "Left Hand", "Right Hand", "Left Shoe", "Right Shoe" }) do
                 local want = (name == who) and curK or 1
