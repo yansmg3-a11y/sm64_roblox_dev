@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-11" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-12" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -3093,6 +3093,42 @@ local function main(character, mode)
         do -- BIG FIST / BIG FOOT exactly like SM64 (always on): ONE hand (punch 1, punch 2) or ONE foot (kick) swells for a few
            -- frames. SM64 runs a 30 fps counter (4 for punches, 6 for the kick) and reads the size from this table (divided by 10 in the game):
            --   punch 1: 24 16 12 10    punch 2: 30 20 14 10    kick: 20 26 26 20 16 10      (matches the video, frame by frame)
+            if not _M.punchHandOf then
+                -- Which fist does a punch animation really throw? Read it from the animation itself (the hand that gets farthest from the shoulder
+                -- over all its frames), so it never depends on the pose Mario happens to be in when the punch starts, or on where the camera is.
+                _M.punchHandOf = function(name)
+                    _M.PHC = _M.PHC or {}
+                    if _M.PHC[name] ~= nil then return _M.PHC[name] or nil end
+                    local hex = _M.MAP[name]
+                    local a = hex and getAnim(hex)
+                    if not a then return nil end
+                    local seg = _M.SEG[name]
+                    local lo, hi = seg and seg[1] or 0, seg and seg[2] or (a.n - 1)
+                    local ix = {}
+                    for j, n in ipairs(ROT) do ix[n] = j end
+                    local tj, lj, rj = ix["Torso"], ix["Left Hand"], ix["Right Hand"]
+                    if not (tj and lj and rj) then _M.PHC[name] = false; return nil end
+                    local ka, pa = {}, { X = 0, Y = 0, Z = 0 }
+                    local bestL, bestR = 0, 0
+                    for fr = lo, hi do
+                        _M.sampleKey(a, math.min(fr // a.step, a.keys - 1), ka, pa)
+                        local rel = {}
+                        for j, n in ipairs(ROT) do
+                            if j == 1 then rel[j] = CFrame.new()
+                            else
+                                local c0 = baseC0[j] * (CFrame.new(nodeT[j]) * ka[j])
+                                rel[j] = rel[ix[_M.PARENT[n]]] * (c0 * motors[j].C1:Inverse())
+                            end
+                        end
+                        local tp = rel[tj].Position
+                        bestL = math.max(bestL, (rel[lj].Position - tp).Magnitude)
+                        bestR = math.max(bestR, (rel[rj].Position - tp).Magnitude)
+                    end
+                    local res = (bestL > bestR) and "Left Hand" or "Right Hand"
+                    _M.PHC[name] = res
+                    return res
+                end
+            end
             local bg = _M.bigG
             if not bg then bg = { k = {}, orig = {}, idx = {}, last = nil, kind = nil, timer = 0, acc = 0, tickN = 0, pick = nil, fresh = false }; _M.bigG = bg end
             local on = true -- always on (no menu switch)
@@ -3105,7 +3141,7 @@ local function main(character, mode)
                 if on and TAB[st] then
                     bg.kind = st
                     bg.timer = (st == "Kick") and 6 or 4
-                    bg.acc, bg.tickN, bg.pick, bg.fresh = 0, 0, nil, true
+                    bg.acc, bg.tickN, bg.pick, bg.fresh, bg.fixed = 0, 0, nil, true, false
                     -- punches ALWAYS alternate fists: if a punch just happened (within 1.2 s) this one uses the OTHER hand,
                     -- whatever the state is called (a quick second press can start a new "Punch1" instead of "Punch2")
                     bg.force = nil
@@ -3124,8 +3160,12 @@ local function main(character, mode)
                     while bg.acc >= 1 / 30 and bg.timer > 0 do bg.acc -= 1 / 30; bg.timer -= 1; bg.tickN += 1 end
                 end
                 curK = TAB[bg.kind][bg.timer + 1] or 1
-                if bg.kind ~= "Kick" and bg.force then bg.pick = bg.force end -- follow-up punch = the OTHER fist
-                if curK > 1 and (bg.tickN <= 3 or not bg.pick) and not (bg.kind ~= "Kick" and bg.force) then -- the limb stretched out farthest from the body is the one that hits
+                if bg.kind ~= "Kick" and not bg.pick then
+                    local okH, hnd = pcall(_M.punchHandOf, bg.kind == "Punch1" and "first_punch" or "second_punch")
+                    if okH and hnd then bg.pick, bg.fixed = hnd, true end -- the animation's own fist
+                end
+                if bg.kind ~= "Kick" and bg.force and not bg.fixed then bg.pick = bg.force end -- (fallback) follow-up punch = the OTHER fist
+                if curK > 1 and (bg.tickN <= 3 or not bg.pick) and not (bg.kind ~= "Kick" and (bg.force or bg.fixed)) then -- the limb stretched out farthest from the body is the one that hits
                     local a2, b2, ref = "Left Hand", "Right Hand", "Torso"
                     if bg.kind == "Kick" then a2, b2, ref = "Left Shoe", "Right Shoe", "Butt" end
                     local pr, pa, pb = piece[ref], piece[a2], piece[b2]
