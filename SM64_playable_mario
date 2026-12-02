@@ -1929,7 +1929,7 @@ local function main(character, mode)
         end
         return mp
     end
-    function _M.buildMesh(p, lod)
+    function _M.buildMesh(p, lod, smooth)
         if p.block then return _M.buildBlockTorso(p) end
         local buf = _M.b64buffer(p.d)
         local o = 0
@@ -1937,8 +1937,8 @@ local function main(character, mode)
         local nv = u16(buf, o); o += 2
         local vid = {}
         local lod_cl = {}
-        local vpos, tris, nvecs = nil, nil, nil -- low version only: positions / triangles / original normals (for smooth shading)
-        if lod then vpos, tris, nvecs = {}, {}, {} end
+        local vpos, tris, nvecs = nil, nil, nil -- smooth mode (low model): positions / triangles / original normals
+        if smooth then vpos, tris, nvecs = {}, {}, {} end
         local tsc = (PK.smgyan and p.bone == "Torso") and _M.SMG_TORSO_SCALE or nil
         local tgrow = (PK.smgyan and p.bone == "Torso") and (_M.SMG_TORSO_GROW or 0) or 0
         local asc = (PK.smgyan and _M.SMG_ARM_BONES[p.bone]) and (_M.SMG_ARM_SCALE or 1) or 1
@@ -1957,9 +1957,10 @@ local function main(character, mode)
                 local cs = lod
                 local key = math.floor(vx / cs + 0.5) .. "," .. math.floor(vy2 / cs + 0.5) .. "," .. math.floor(vz / cs + 0.5)
                 local rep0 = lod_cl[key]
-                if rep0 then vid[i] = rep0 else vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz)); lod_cl[key] = vid[i]; vpos[vid[i]] = Vector3.new(vx, vy2, vz) end
+                if rep0 then vid[i] = rep0 else vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz)); lod_cl[key] = vid[i] end
             else
                 vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz))
+                if vpos then vpos[vid[i]] = Vector3.new(vx, vy2, vz) end
             end
             o += 6
         end
@@ -1995,19 +1996,21 @@ local function main(character, mode)
                 if tris then tris[#tris + 1] = { f = f, a = vid[va], b = vid[vb], c = vid[vc], na = na, nb = nb, nc = nc } end
             end
         end
-        if lod and tris then -- LOW VERSION: fully smooth shading (one averaged normal per merged vertex, so it looks round like the real model)
+        if tris then -- SMOOTH SHADING: one averaged normal per point in space (also across UV seams), so the low model looks round like the real one
+            local function pk(id)
+                local v = vpos[id]
+                return math.floor(v.X * 1e4 + 0.5) .. "," .. math.floor(v.Y * 1e4 + 0.5) .. "," .. math.floor(v.Z * 1e4 + 0.5)
+            end
             local acc = {}
             for _, t in ipairs(tris) do
                 local pa, pb, pc = vpos[t.a], vpos[t.b], vpos[t.c]
-                local n = (pb - pa):Cross(pc - pa) -- not normalised: bigger triangles count more
+                local n = (pb - pa):Cross(pc - pa) -- bigger triangles count more
                 if n:Dot(nvecs[t.na] + nvecs[t.nb] + nvecs[t.nc]) < 0 then n = -n end
-                for _, id in ipairs({ t.a, t.b, t.c }) do acc[id] = (acc[id] or Vector3.zero) + n end
+                for _, id in ipairs({ t.a, t.b, t.c }) do local k = pk(id); acc[k] = (acc[k] or Vector3.zero) + n end
             end
             local sid = {}
-            for id, v in pairs(acc) do
-                sid[id] = em:AddNormal(v.Magnitude > 1e-9 and v.Unit or Vector3.yAxis)
-            end
-            for _, t in ipairs(tris) do pcall(function() em:SetFaceNormals(t.f, { sid[t.a], sid[t.b], sid[t.c] }) end) end
+            for k, v in pairs(acc) do sid[k] = em:AddNormal(v.Magnitude > 1e-9 and v.Unit or Vector3.yAxis) end
+            for _, t in ipairs(tris) do pcall(function() em:SetFaceNormals(t.f, { sid[pk(t.a)], sid[pk(t.b)], sid[pk(t.c)] }) end) end
         end
         local mp = _M.AssetService:CreateMeshPartAsync(Content.fromObject(em))
         if not lod then CFG.MeshRef[mp] = { em = em, faces = faces, metal = false } end
@@ -2102,13 +2105,13 @@ local function main(character, mode)
                 for name, mp in pairs(piece) do
                     local p = _M.meshByBone[name]
                     if p and not p.block and CFG.MeshRef[mp] then
-                        local ld = nil -- (the old flat-colour LOW_PARTS are no longer used: the simplified real mesh keeps the texture)
+                        local ld = _M.LOW_PARTS[name]
                         local ok, res
                         if ld then
-                            ok, res = pcall(_M.buildMesh, { bone = name, d = ld })
+                            ok, res = pcall(_M.buildMesh, { bone = name, d = ld }, nil, true) -- the real low-poly model, smooth shaded
                             if ok and res then CFG.MeshRef[res] = nil end -- the low copy is not edited (no blink / glow faces)
                         else
-                            ok, res = pcall(_M.buildMesh, p, math.max(p.size.X, p.size.Y, p.size.Z) * S / 7)
+                            ok, res = pcall(_M.buildMesh, p, math.max(p.size.X, p.size.Y, p.size.Z) * S / 6)
                         end
                         if ok and res then lows[mp] = res end
                     end
@@ -2120,7 +2123,7 @@ local function main(character, mode)
                     local ref = CFG.MeshRef[mp]
                     if mp.Parent and ref then
                         local sz = mp.Size
-                        -- ApplyMesh wipes the texture (that was the gray Mario and the dead glow): remember it and put it back
+                        -- ApplyMesh wipes the texture (= the gray Mario, and the glow layer hiding itself): remember it, put it back
                         local tc, tid = nil, ""
                         pcall(function() tc = mp.TextureContent end)
                         pcall(function() tid = mp.TextureID end)
@@ -2137,13 +2140,6 @@ local function main(character, mode)
                             pcall(function() mp.Size = sz end)
                             pcall(function() if tc then mp.TextureContent = tc end end)
                             pcall(function() if tid ~= "" then mp.TextureID = tid end end)
-                            -- the glow layer on top follows the same shape (same size, a hair bigger)
-                            local ov = marioModel:FindFirstChild("M64_Glow_" .. (tostring(mp.Name):gsub("^M64_", "")))
-                            if ov and ov:IsA("MeshPart") then
-                                pcall(function() ov:ApplyMesh(src) end)
-                                pcall(function() ov.Size = sz * 1.005 end)
-                                pcall(function() ov.TextureContent = Content.none end)
-                            end
                         end
                     end
                 end
