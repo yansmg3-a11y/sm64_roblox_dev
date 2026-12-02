@@ -1,4 +1,4 @@
-shared.M64Build = "20261201-16" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261201-17" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -1937,6 +1937,8 @@ local function main(character, mode)
         local nv = u16(buf, o); o += 2
         local vid = {}
         local lod_cl = {}
+        local vpos, tris, nvecs = nil, nil, nil -- low version only: positions / triangles / original normals (for smooth shading)
+        if lod then vpos, tris, nvecs = {}, {}, {} end
         local tsc = (PK.smgyan and p.bone == "Torso") and _M.SMG_TORSO_SCALE or nil
         local tgrow = (PK.smgyan and p.bone == "Torso") and (_M.SMG_TORSO_GROW or 0) or 0
         local asc = (PK.smgyan and _M.SMG_ARM_BONES[p.bone]) and (_M.SMG_ARM_SCALE or 1) or 1
@@ -1955,7 +1957,7 @@ local function main(character, mode)
                 local cs = lod
                 local key = math.floor(vx / cs + 0.5) .. "," .. math.floor(vy2 / cs + 0.5) .. "," .. math.floor(vz / cs + 0.5)
                 local rep0 = lod_cl[key]
-                if rep0 then vid[i] = rep0 else vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz)); lod_cl[key] = vid[i] end
+                if rep0 then vid[i] = rep0 else vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz)); lod_cl[key] = vid[i]; vpos[vid[i]] = Vector3.new(vx, vy2, vz) end
             else
                 vid[i] = em:AddVertex(Vector3.new(vx, vy2, vz))
             end
@@ -1974,6 +1976,7 @@ local function main(character, mode)
         for i = 1, nn do
             local nvec = Vector3.new(s8(buf, o) / 127, s8(buf, o + 1) / 127, s8(buf, o + 2) / 127).Unit
             nid[i] = em:AddNormal(nvec)
+            if nvecs then nvecs[i] = nvec end
             muv[i] = em:AddUV(Vector2.new(0.5 + nvec.X * 0.45, 0.5 - nvec.Y * 0.45)) -- metal (sphere-map) UV from the normal
             o += 3
         end
@@ -1989,7 +1992,22 @@ local function main(character, mode)
                 em:SetFaceUVs(f, { uid[ua], uid[ub], uid[uc] })
                 em:SetFaceNormals(f, { nid[na], nid[nb], nid[nc] })
                 faces[#faces + 1] = { f, { uid[ua], uid[ub], uid[uc] }, { muv[na], muv[nb], muv[nc] } }
+                if tris then tris[#tris + 1] = { f = f, a = vid[va], b = vid[vb], c = vid[vc], na = na, nb = nb, nc = nc } end
             end
+        end
+        if lod and tris then -- LOW VERSION: fully smooth shading (one averaged normal per merged vertex, so it looks round like the real model)
+            local acc = {}
+            for _, t in ipairs(tris) do
+                local pa, pb, pc = vpos[t.a], vpos[t.b], vpos[t.c]
+                local n = (pb - pa):Cross(pc - pa) -- not normalised: bigger triangles count more
+                if n:Dot(nvecs[t.na] + nvecs[t.nb] + nvecs[t.nc]) < 0 then n = -n end
+                for _, id in ipairs({ t.a, t.b, t.c }) do acc[id] = (acc[id] or Vector3.zero) + n end
+            end
+            local sid = {}
+            for id, v in pairs(acc) do
+                sid[id] = em:AddNormal(v.Magnitude > 1e-9 and v.Unit or Vector3.yAxis)
+            end
+            for _, t in ipairs(tris) do pcall(function() em:SetFaceNormals(t.f, { sid[t.a], sid[t.b], sid[t.c] }) end) end
         end
         local mp = _M.AssetService:CreateMeshPartAsync(Content.fromObject(em))
         if not lod then CFG.MeshRef[mp] = { em = em, faces = faces, metal = false } end
@@ -2084,32 +2102,49 @@ local function main(character, mode)
                 for name, mp in pairs(piece) do
                     local p = _M.meshByBone[name]
                     if p and not p.block and CFG.MeshRef[mp] then
-                        local ld = _M.LOW_PARTS[name]
+                        local ld = nil -- (the old flat-colour LOW_PARTS are no longer used: the simplified real mesh keeps the texture)
                         local ok, res
                         if ld then
                             ok, res = pcall(_M.buildMesh, { bone = name, d = ld })
                             if ok and res then CFG.MeshRef[res] = nil end -- the low copy is not edited (no blink / glow faces)
                         else
-                            ok, res = pcall(_M.buildMesh, p, math.max(p.size.X, p.size.Y, p.size.Z) * S / 6)
+                            ok, res = pcall(_M.buildMesh, p, math.max(p.size.X, p.size.Y, p.size.Z) * S / 7)
                         end
                         if ok and res then lows[mp] = res end
                     end
                 end
             end
+            local hiCache = {}
             local function setLow(on)
                 for mp, lowmp in pairs(lows) do
                     local ref = CFG.MeshRef[mp]
                     if mp.Parent and ref then
                         local sz = mp.Size
-                        pcall(function()
-                            if on then
-                                mp:ApplyMesh(lowmp)
-                            else
-                                local hi = _M.AssetService:CreateMeshPartAsync(Content.fromObject(ref.em))
-                                mp:ApplyMesh(hi); hi:Destroy()
+                        -- ApplyMesh wipes the texture (that was the gray Mario and the dead glow): remember it and put it back
+                        local tc, tid = nil, ""
+                        pcall(function() tc = mp.TextureContent end)
+                        pcall(function() tid = mp.TextureID end)
+                        local src = lowmp
+                        if not on then
+                            src = hiCache[mp]
+                            if not src then
+                                local okH, hi = pcall(function() return _M.AssetService:CreateMeshPartAsync(Content.fromObject(ref.em)) end)
+                                if okH and hi then src = hi; hiCache[mp] = hi end
                             end
-                        end)
-                        pcall(function() mp.Size = sz end)
+                        end
+                        if src then
+                            pcall(function() mp:ApplyMesh(src) end)
+                            pcall(function() mp.Size = sz end)
+                            pcall(function() if tc then mp.TextureContent = tc end end)
+                            pcall(function() if tid ~= "" then mp.TextureID = tid end end)
+                            -- the glow layer on top follows the same shape (same size, a hair bigger)
+                            local ov = marioModel:FindFirstChild("M64_Glow_" .. (tostring(mp.Name):gsub("^M64_", "")))
+                            if ov and ov:IsA("MeshPart") then
+                                pcall(function() ov:ApplyMesh(src) end)
+                                pcall(function() ov.Size = sz * 1.005 end)
+                                pcall(function() ov.TextureContent = Content.none end)
+                            end
+                        end
                     end
                 end
                 isLow = on
