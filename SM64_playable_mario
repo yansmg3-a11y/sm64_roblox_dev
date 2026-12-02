@@ -1,4 +1,4 @@
-shared.M64Build = "20261202-18" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261202-19" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -8900,7 +8900,41 @@ local function main(character, mode)
                 end
                 local P = { page = 1, focus = 1, texts = {} }
                 _M.MUS.refresh = function() pcall(menuRefresh); if P.refresh then pcall(P.refresh) end end
-                local function visibleItems()
+                -- FILE SELECT categories: which file (General / Characters / Roblox General / Other / Extra) every switch lives in.
+                -- Indented sub-switches ("  Sky Style") follow the switch above them. Anything not listed here goes to "Other".
+                local CAT_MAP = {}
+                for cat, names in pairs({
+                        General = { "Max fall speed 75", "Spawn Animation", "Combat Mode", "Battle Music", "Ground Pound Jump", "Variable Jump Height",
+                            "Stairs Assist", "SM64 Accuracy", "Mario Voice", "Footstep Sounds", "Custom Steps", "Musics", "Room Echo (SM64)",
+                            "Particles", "Shadow", "Pipe spawn", "Show Hitbox", "Low model when far" },
+                        Characters = { "Play as Luigi", "Play as Stant", "Play as SMGyan", "Play as The Kit", "Face", "Size", "Pursuitcore mode",
+                            "Glow in the dark", "3-Point Filter (SM64)" },
+                        ["Roblox General"] = { "Others See My Animations (R15)", "Unfreeze Mario (Anti-Lock)", "Same Jump Gravity (every game)",
+                            "Auto Ragdoll With The Game", "Camera Follows Mario", "B = Game Attack Button", "Game UI Over Controls",
+                            "Touch Style (New / Old)", "Nintendo Pad Layout", "B Uses Held Item", "Mute Roblox Footsteps", "Shift lock",
+                            "Free camera", "Mini screens", "Dev Screen", "UPDATE SCRIPT", "Credits", "Room Echo: Whole Game Audio",
+                            "N64 Controller Display" },
+                        Other = { "SM64 HUD (lives, coins, stars)", "Power Meter", "Skull Death Wipe", "SM64 Light", "Light Follows Cam", "2D Skybox",
+                            "Side Bars", "SM64 Textures (test)", "Lakitu Cam" },
+                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "Glitch", "Ragdoll (tap, or type /ragdoll)" },
+                    }) do
+                    for _, n in ipairs(names) do CAT_MAP[n] = cat end
+                end
+                local catCache = {}
+                local function catOf(it)
+                    if not catCache[it] then
+                        local last = "Other"
+                        for _, x in ipairs(ITEMS) do
+                            local nm = tostring(x[1])
+                            local mapped = CAT_MAP[nm]
+                            if mapped then last = mapped elseif nm:match("^%s") == nil then last = "Other" end
+                            catCache[x] = last
+                        end
+                    end
+                    return catCache[it] or "Other"
+                end
+                local function visibleItems(cat)
+                    cat = cat or P.cat
                     local list = {}
                     for _, it in ipairs(ITEMS) do
                         if it ~= M64UI.selfItem then
@@ -8909,7 +8943,7 @@ local function main(character, mode)
                                 local okv, v = pcall(it[4])
                                 vis = okv and v and true or false
                             end
-                            if vis then list[#list + 1] = it end
+                            if vis and (cat == nil or cat == "ALL" or catOf(it) == cat) then list[#list + 1] = it end
                         end
                     end
                     return list
@@ -8958,6 +8992,8 @@ local function main(character, mode)
                     local title = label(box, rainbow("SM64 MENU"), UDim2.fromScale(0.14, 0.12), UDim2.fromScale(0.58, 0.095))
                     title.RichText = true
                     local pageLbl = label(box, "", UDim2.fromScale(0.3, 0.215), UDim2.fromScale(0.4, 0.03), Color3.fromRGB(255, 255, 255))
+                    pageLbl.TextScaled = true
+                    do local pcs = Instance.new("UITextSizeConstraint"); pcs.MaxTextSize = 22; pcs.Parent = pageLbl end
                     local function marble(parent, pos, size)
                         local b = Instance.new("ImageButton")
                         b.AutoButtonColor = false; b.BorderSizePixel = 0; b.Position = pos; b.Size = size
@@ -8976,6 +9012,7 @@ local function main(character, mode)
                         local cx, top = 0.2 + col * 0.2, 0.26 + row * 0.135
                         local sl = {}
                         sl.btn = marble(box, UDim2.fromScale(cx - 0.0425, top), UDim2.fromScale(0.085, 0.085))
+                        sl.base = sl.btn.Position
                         sl.st = label(sl.btn, "", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1))
                         sl.name = label(box, "", UDim2.fromScale(cx - 0.095, top + 0.087), UDim2.fromScale(0.19, 0.028))
                         sl.name.TextWrapped = false; sl.name.TextScaled = true
@@ -9001,6 +9038,8 @@ local function main(character, mode)
                     local backB, backL = navBtn("BACK", UDim2.fromScale(0.15, 0.80), UDim2.fromScale(0.075, 0.075))
                     local nextB, nextL = navBtn("NEXT", UDim2.fromScale(0.775, 0.80), UDim2.fromScale(0.075, 0.075))
                     local closeB, closeL = navBtn("CLOSE", UDim2.fromScale(0.79, 0.115), UDim2.fromScale(0.075, 0.075))
+                    local filesB, filesL = navBtn("FILES", UDim2.fromScale(0.713, 0.115), UDim2.fromScale(0.072, 0.075))
+                    filesB.Visible = false
                     -- glove cursor
                     local glove
                     if hasImg then
@@ -9011,6 +9050,207 @@ local function main(character, mode)
                     end
                     glove.Size = UDim2.fromScale(0.057, 0.063); glove.ZIndex = 20; glove.Parent = box
                     P.glove = glove
+-- ===== FILE SELECT SCREEN (like the old SGI demo menus): beveled marble buttons, drawn in code, with animations =====
+                    do
+                        local okC, errC = pcall(function()
+                            local AS = _M.AssetService
+                            -- name, hue, x, y, w, h (fractions of the menu frame)
+                            local CATS = {
+                                { "General", 215, 0.17, 0.27, 0.31, 0.15 },
+                                { "Characters", 275, 0.52, 0.27, 0.31, 0.15 },
+                                { "Roblox General", 190, 0.17, 0.44, 0.31, 0.15 },
+                                { "Other", 240, 0.52, 0.44, 0.31, 0.15 },
+                                { "Extra", 305, 0.345, 0.61, 0.31, 0.15 },
+                            }
+                            -- one button picture: mitered bevel (lit top / left, dark bottom / right) + cloudy marble face
+                            -- state 1 = normal, 2 = highlighted (whiter), 3 = pressed (bevel flipped inward)
+                            local function bevel(hue, state)
+                                local W, Hh = 96, 44
+                                local img = AS:CreateEditableImage({ Size = Vector2.new(W, Hh) })
+                                local buf = buffer.create(W * Hh * 4)
+                                local tl, tt, tr, tb = 5, 4, 7, 7
+                                if state == 3 then tl, tt, tr, tb = 7, 7, 5, 4 end
+                                local hot = state == 2
+                                local hh = hue / 360
+                                local lit1 = Color3.fromHSV(hh, hot and 0.1 or 0.32, 1)
+                                local lit2 = Color3.fromHSV(hh, hot and 0.2 or 0.5, 0.9)
+                                local dk1 = Color3.fromHSV(hh, 0.75, 0.2)
+                                local dk2 = Color3.fromHSV(hh, 0.7, 0.34)
+                                local topC, leftC, botC, rightC = lit1, lit2, dk1, dk2
+                                if state == 3 then topC, leftC, botC, rightC = dk1, dk2, lit2, lit1 end
+                                local sat = hot and 0.45 or 0.78
+                                local faceA = Color3.fromHSV(hh, sat, hot and 0.95 or 0.6)
+                                local faceB = Color3.fromHSV(hh, sat * 0.8, hot and 1 or 0.92)
+                                if state == 3 then faceA = faceA:Lerp(Color3.new(0, 0, 0), 0.25); faceB = faceB:Lerp(Color3.new(0, 0, 0), 0.2) end
+                                for y = 0, Hh - 1 do
+                                    for x = 0, W - 1 do
+                                        local dl, dt, dr, db = x + 0.5, y + 0.5, W - x - 0.5, Hh - y - 0.5
+                                        local c
+                                        if dl >= tl and dt >= tt and dr >= tr and db >= tb then
+                                            local n = 0.5 * math.noise(x * 0.07, y * 0.12, hue * 0.01) + 0.3 * math.noise(x * 0.16 + 9, y * 0.26, 3) + 0.2 * math.noise(x * 0.35, y * 0.5 + 5, 7)
+                                            local v = math.clamp(0.5 + n * 1.4, 0, 1)
+                                            v = v * v * (3 - 2 * v)
+                                            c = faceA:Lerp(faceB, v)
+                                        else
+                                            local rl, rt, rr, rb = dl / tl, dt / tt, dr / tr, db / tb
+                                            local m = math.min(rl, rt, rr, rb)
+                                            if m == rt then c = topC elseif m == rl then c = leftC elseif m == rb then c = botC else c = rightC end
+                                        end
+                                        local o = (y * W + x) * 4
+                                        buffer.writeu8(buf, o, math.floor(c.R * 255 + 0.5))
+                                        buffer.writeu8(buf, o + 1, math.floor(c.G * 255 + 0.5))
+                                        buffer.writeu8(buf, o + 2, math.floor(c.B * 255 + 0.5))
+                                        buffer.writeu8(buf, o + 3, 255)
+                                    end
+                                end
+                                img:WritePixelsBuffer(Vector2.zero, Vector2.new(W, Hh), buf)
+                                if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = img end
+                                return Content.fromObject(img)
+                            end
+                            local catBtns, skin = {}, {}
+                            for i, c in ipairs(CATS) do
+                                local sk = { bevel(c[2], 1), bevel(c[2], 2), bevel(c[2], 3) }
+                                local b = Instance.new("ImageButton")
+                                b.Name = "FileSelect" .. i
+                                b.AutoButtonColor = false; b.BackgroundTransparency = 1; b.BorderSizePixel = 0
+                                b.ImageContent = sk[1]; b.ClipsDescendants = true
+                                pcall(function() b.ResampleMode = Enum.ResamplerMode.Pixelated end)
+                                b.Position = UDim2.fromScale(c[3], c[4]); b.Size = UDim2.fromScale(c[5], c[6])
+                                b.Visible = false; b.Parent = box
+                                local lbl = label(b, c[1], UDim2.fromScale(0.06, 0.12), UDim2.fromScale(0.88, 0.76))
+                                lbl.TextScaled = true; lbl.ZIndex = 3
+                                local lc = Instance.new("UITextSizeConstraint"); lc.MaxTextSize = 30; lc.Parent = lbl
+                                local shine = Instance.new("Frame")
+                                shine.BackgroundColor3 = Color3.new(1, 1, 1); shine.BackgroundTransparency = 0.8; shine.BorderSizePixel = 0
+                                shine.Rotation = 18; shine.AnchorPoint = Vector2.new(0.5, 0.5); shine.Size = UDim2.fromScale(0.1, 1.9)
+                                shine.Position = UDim2.fromScale(-0.4, 0.5); shine.ZIndex = 2; shine.Parent = b
+                                catBtns[i] = { btn = b, lbl = lbl, shine = shine, pressedUntil = 0 }
+                                skin[i] = { sk = sk, cur = 1 }
+                            end
+                            local function setSkin(i, st)
+                                if skin[i].cur ~= st then skin[i].cur = st; catBtns[i].btn.ImageContent = skin[i].sk[st] end
+                            end
+                            local function previewHint()
+                                local c = CATS[P.catFocus or 1]
+                                local list = visibleItems(c[1])
+                                local names = {}
+                                for k = 1, math.min(3, #list) do names[k] = clean(list[k][1]) end
+                                hint.Text = clean(c[1]) .. " - " .. #list .. " FILES: " .. table.concat(names, ", ") .. (#list > 3 and "..." or "")
+                            end
+                            local function focusCat(i, byUser)
+                                if byUser then P.attract = false end
+                                P.catFocus = i
+                                local c = CATS[i]
+                                P.gloveBase = UDim2.fromScale(c[3] + c[5] * 0.78, c[4] + c[6] * 0.55)
+                                glove.Position = P.gloveBase
+                            end
+                            local function openCat(name)
+                                P.cat = name; P.page = 1; P.popT0 = os.clock()
+                                P.focusSlot(1)
+                                P.refresh()
+                            end
+                            P.openCat = openCat
+                            function P.goFiles()
+                                P.cat = nil
+                                P.refresh()
+                            end
+                            local function activateCat(i)
+                                focusCat(i, true); previewHint()
+                                catBtns[i].pressedUntil = os.clock() + 0.18
+                                task.delay(0.18, function() if P.cat == nil and g.Enabled then openCat(CATS[i][1]) end end)
+                            end
+                            for i, cb in ipairs(catBtns) do
+                                cb.btn.MouseEnter:Connect(function() if P.cat == nil then focusCat(i, true); previewHint() end end)
+                                cb.btn.Activated:Connect(function() if P.cat == nil then activateCat(i) end end)
+                            end
+                            filesB.Activated:Connect(function() if P.goFiles then P.goFiles() end end)
+                            -- controller / D-pad moves between the five buttons: 1 2 / 3 4 / 5
+                            local NAV = {
+                                left = { [2] = 1, [4] = 3 }, right = { [1] = 2, [3] = 4 },
+                                up = { [3] = 1, [4] = 2, [5] = 3 }, down = { [1] = 3, [2] = 4, [3] = 5, [4] = 5 },
+                            }
+                            function P.catMove(dc, dr)
+                                P.attract = false
+                                local cur = P.catFocus or 1
+                                local dir = (dc < 0 and "left") or (dc > 0 and "right") or (dr < 0 and "up") or (dr > 0 and "down")
+                                local nxt = dir and NAV[dir][cur]
+                                if nxt then focusCat(nxt, true); previewHint() end
+                            end
+                            function P.catKey(k)
+                                if k == Enum.KeyCode.DPadLeft then P.catMove(-1, 0)
+                                elseif k == Enum.KeyCode.DPadRight then P.catMove(1, 0)
+                                elseif k == Enum.KeyCode.DPadUp then P.catMove(0, -1)
+                                elseif k == Enum.KeyCode.DPadDown then P.catMove(0, 1)
+                                elseif k == Enum.KeyCode.ButtonA then activateCat(P.catFocus or 1)
+                                elseif k == Enum.KeyCode.ButtonB then M64UI.toggle() end
+                            end
+                            -- the animations
+                            fxTrack(RunService.RenderStepped:Connect(function()
+                                    if not g.Enabled then return end
+                                    local t = os.clock()
+                                    if P.cat == nil and P.catShown then
+                                        if P.attract then -- like the demo: the highlight walks over the buttons until you touch something
+                                            local k = (math.floor(t * 0.8) % #CATS) + 1
+                                            if P.catFocus ~= k then focusCat(k, false); previewHint() end
+                                        end
+                                        for i, cb in ipairs(catBtns) do
+                                            local c = CATS[i]
+                                            local p = math.clamp((t - (P.catT0 or 0) - (i - 1) * 0.08) / 0.45, 0, 1)
+                                            local e = 1 + 2.70158 * (p - 1) ^ 3 + 1.70158 * (p - 1) ^ 2 -- fly in with a little overshoot
+                                            setSkin(i, (cb.pressedUntil > t and 3) or (P.catFocus == i and 2) or 1)
+                                            cb.btn.Position = UDim2.fromScale(c[3], c[4] + (1 - e) * 0.22 + math.sin(t * 2 + i) * 0.004 * p)
+                                            local a = 1 - math.clamp(p * 1.6, 0, 1)
+                                            cb.btn.ImageTransparency = a
+                                            cb.lbl.TextTransparency = a; cb.lbl.TextStrokeTransparency = a
+                                            cb.shine.Position = UDim2.fromScale(((t * 0.45 + i * 0.37) % 2.2) - 0.5, 0.5)
+                                        end
+                                    elseif P.cat ~= nil and P.popT0 then
+                                        local age = t - P.popT0
+                                        if age < 1.5 then -- the files of the opened category pop in one after another
+                                            P.popActive = true
+                                            for s = 1, PER do
+                                                local sl = slots[s]
+                                                local p = math.clamp((age - (s - 1) * 0.035) / 0.28, 0, 1)
+                                                local e = 1 + 2.70158 * (p - 1) ^ 3 + 1.70158 * (p - 1) ^ 2
+                                                sl.btn.Position = sl.base + UDim2.fromScale(0, (1 - e) * 0.06)
+                                                local a = 1 - p
+                                                sl.btn.ImageTransparency = a
+                                                sl.st.TextTransparency = a; sl.st.TextStrokeTransparency = a
+                                                sl.name.TextTransparency = a; sl.name.TextStrokeTransparency = a
+                                            end
+                                        elseif P.popActive then
+                                            P.popActive = false
+                                            for s = 1, PER do
+                                                local sl = slots[s]
+                                                sl.btn.Position = sl.base; sl.btn.ImageTransparency = 0
+                                                sl.st.TextTransparency = 0; sl.st.TextStrokeTransparency = 0
+                                                sl.name.TextTransparency = 0; sl.name.TextStrokeTransparency = 0
+                                            end
+                                        end
+                                    end
+                            end))
+                            -- show / hide the select screen (called at the start of every refresh)
+                            function P.catView(on)
+                                local was = P.catShown
+                                P.catShown = on
+                                for _, cb in ipairs(catBtns) do cb.btn.Visible = on end
+                                filesB.Visible = not on
+                                hint.TextScaled = on
+                                if on then
+                                    for s = 1, PER do slots[s].btn.Visible = false; slots[s].name.Visible = false end
+                                    backB.Visible = false; nextB.Visible = false
+                                    pageLbl.Text = "SELECT FILE"
+                                    if not was then P.catT0 = os.clock() end
+                                    previewHint()
+                                    if not was or not P.gloveBase then focusCat(P.catFocus or 1, false) end
+                                end
+                            end
+                        end)
+                        if not okC then
+                            warn("[Mario64] file select screen failed (using the normal menu): " .. tostring(errC))
+                            P.catView = nil; P.noCats = true; P.cat = "ALL"
+                        end
+                    end
                     local list = {}
                     local function relayout()
                         local H = box.AbsoluteSize.Y
@@ -9019,7 +9259,7 @@ local function main(character, mode)
                         title.TextSize = fs(0.095); title.TextStrokeTransparency = 0
                         pageLbl.TextSize = fs(0.03)
                         hint.TextSize = fs(0.03)
-                        for _, l in ipairs({ backL, nextL, closeL }) do l.TextSize = fs(0.023) end
+                        for _, l in ipairs({ backL, nextL, closeL, filesL }) do l.TextSize = fs(0.023) end
                         for _, sl in ipairs(slots) do sl.nameC.MaxTextSize = fs(0.025); sl.st.TextSize = fs(0.029) end
                         if hasImg then bar.SliceScale = math.max(1.2, H / 330) end
                     end
@@ -9032,10 +9272,12 @@ local function main(character, mode)
                         glove.Position = P.gloveBase
                     end
                     function P.refresh()
+                        if P.catView then P.catView(P.cat == nil) end
+                        if P.cat == nil and P.catView then relayout() return end -- the file select screen is showing
                         list = visibleItems()
                         local pages = math.max(1, math.ceil(#list / PER))
                         P.page = math.clamp(P.page, 1, pages)
-                        pageLbl.Text = "PAGE " .. P.page .. " OF " .. pages
+                        pageLbl.Text = ((P.cat and P.cat ~= "ALL") and (clean(P.cat) .. "  -  ") or "") .. "PAGE " .. P.page .. " OF " .. pages
                         for s = 1, PER do
                             local sl = slots[s]
                             local it = list[(P.page - 1) * PER + s]
@@ -9092,6 +9334,7 @@ local function main(character, mode)
                     do
                         local lastDir = Vector2.zero
                         local function moveGlove(dc, dr)
+                            if P.cat == nil and P.catMove then P.catMove(dc, dr) return end -- on the file select screen
                             if not P.focus then return end
                             local col, row = (P.focus - 1) % 4, (P.focus - 1) // 4
                             col, row = col + dc, row + dr
@@ -9105,13 +9348,15 @@ local function main(character, mode)
                         fxTrack(UIS.InputBegan:Connect(function(input)
                                     if not M64UI.open then return end
                                     local k = _M.pk(input.KeyCode)
+                                    if P.cat == nil and P.catKey then P.catKey(k) return end -- file select screen: D-pad, A opens, B closes
                                     if k == Enum.KeyCode.DPadLeft then moveGlove(-1, 0)
                                     elseif k == Enum.KeyCode.DPadRight then moveGlove(1, 0)
                                     elseif k == Enum.KeyCode.DPadUp then moveGlove(0, -1)
                                     elseif k == Enum.KeyCode.DPadDown then moveGlove(0, 1)
                                     elseif k == Enum.KeyCode.ButtonL1 then changePage(-1)
                                     elseif k == Enum.KeyCode.ButtonR1 then changePage(1)
-                                    elseif k == Enum.KeyCode.ButtonB then M64UI.toggle()
+                                    elseif k == Enum.KeyCode.ButtonB then
+                                        if P.goFiles and P.cat ~= nil and P.cat ~= "ALL" then P.goFiles() else M64UI.toggle() end
                                     elseif k == Enum.KeyCode.ButtonA then
                                         local sl = slots[P.focus]
                                         if sl and sl.it then pcall(sl.it[3]); P.refresh(); menuRefresh() end
@@ -9137,7 +9382,11 @@ local function main(character, mode)
                     M64UI.gui.Enabled = not M64UI.gui.Enabled
                     M64UI.open = M64UI.gui.Enabled
                     _M.menuBlock = M64UI.open
-                    if M64UI.open then P.refresh() end
+                    if M64UI.open then
+                        P.cat = P.noCats and "ALL" or nil
+                        P.catShown = false; P.attract = true
+                        P.refresh()
+                    end
                     menuRefresh()
                 end
                 _M.menuToggle = function() M64UI.toggle() end
