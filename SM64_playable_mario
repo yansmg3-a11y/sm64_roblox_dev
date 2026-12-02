@@ -1,4 +1,4 @@
-shared.M64Build = "20261202-19" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261202-20" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -9064,6 +9064,10 @@ local function main(character, mode)
                             }
                             -- one button picture: mitered bevel (lit top / left, dark bottom / right) + cloudy marble face
                             -- state 1 = normal, 2 = highlighted (whiter), 3 = pressed (bevel flipped inward)
+                            -- the swirl picture of the real SM64 file select button (32x32, taken from the .glb you sent), as brightness 00..ff
+                            local SWIRL_HEX = "ffecc1937568633c3c373737373c3c3c686893a5c1ecffffec753c6893c1ecffc193683c373c3c6875939393937568633c3c3c3c6893c1ecfaec93686893c1fa3c3c3c68c1ecfafafafafafafafafafafaecc1683c3c6393c1fafac1686893c13c93ecfafffffffffffafafafafafffffffffffaeca0683c68a0ecfac1686893ecfafffffaeccec1c1a5a0a0a0a5c1c1ceececffffffeca5683c93ceface7568fffffaecc1937568633c3c3c3c3c6368687593c1cefaffffce756375ceface68ffecc193683c37373c3c68686868553c3c3c3c6875a5cefaffec936875cefac1ecc1753c373c75c1ecfafafafafafaececa5683c3c6375c1ecfffaa56875cefac1753c3775cefafffffffffafafafafffffafaeca0633c6893cefffac16893ec933c3c93ecfffffaecc1c1a5a5a5a5c1c1ecfafffaec93633c93c1fafaa0689363378efaffffecc19368683c3c3c3c636875a0c1ecfffac1683c75c1ffec933c373cecffffcea5683c3712123737373737373c6893c1ecffce683c75ceffec683775faffeca56837123c75c1ecececcea5683c373c68a5ecffec753c75ceffec37a5ffffc1753c1268cefafffffafafafaececa0633c6393ceffec683c93ecff37c1fffac168123ccefffacea093757593c1ecfaec933c3c93ceffce6863a5fa37c1fffaa5551293fffac168371212122b3c68a0ececa5553c93ceffc16368c13c93fafaa53c12c1ffec752b123c6868553c373c68c1ecc1633c93ecfa933c936368faffc1682bc1ffce68123c68633c3c3c3c3c3763c1eca53c68c1faec6355683cceffce683793face6812636812000d12123c3c3768c1ec8e3768cefaa53ca56893fafaa03c63ecec75123c630d12372b122b3c3c3775ecce3c3ca0faec68ec9363c1ffce683ca0fac13c3c6312122b0d1237123c3c3ca5fa933768cefaceffce6868ecfac1683cc1fa933c3c3c1212123737003c551275ecec3c3ca5fafffafac16893ecfaa03c68c1ec753c3c3c1212120d003c681268ceec683c93ecff93ecfaa068a5faec933c68ceec8e3c3c3c3c2b2b3c68631263c1fa8e3768ceff68a0faec9368c1faec933c68ceec9355373c3c686868371268cefa931268c1ffc175c1faec9368a5faec936368c1ecc1753c372b2b120d3c93ecfa751268c1ffecc18ec1faec9368c1faeca0686393ececc193683c3c6893ecffec3c2b68c1ffa0ecc175c1faec9368c1fafac1683c68c1ecfaecc1c1cefaffffa512378eceff68a5eca568c1faec9368a0ecfac193633c68c1ecfafafafaecc13c1263a0ecff9375c1eca575c1faeca06875cefaecc1683c3c3c6893a093632b123c75c1faffec9375c1ecc175a5ecfac16868c1fafacea068553c372b2b2b373c75c1ecffffffce9368c1faa568a0fafac1686393fafffacea593686868686893c1ecffffff"
+                            local SWIRL = {}
+                            for k = 0, 1023 do SWIRL[k + 1] = tonumber(string.sub(SWIRL_HEX, k * 2 + 1, k * 2 + 2), 16) / 255 end
                             local function bevel(hue, state)
                                 local W, Hh = 96, 44
                                 local img = AS:CreateEditableImage({ Size = Vector2.new(W, Hh) })
@@ -9087,10 +9091,11 @@ local function main(character, mode)
                                         local dl, dt, dr, db = x + 0.5, y + 0.5, W - x - 0.5, Hh - y - 0.5
                                         local c
                                         if dl >= tl and dt >= tt and dr >= tr and db >= tb then
-                                            local n = 0.5 * math.noise(x * 0.07, y * 0.12, hue * 0.01) + 0.3 * math.noise(x * 0.16 + 9, y * 0.26, 3) + 0.2 * math.noise(x * 0.35, y * 0.5 + 5, 7)
-                                            local v = math.clamp(0.5 + n * 1.4, 0, 1)
-                                            v = v * v * (3 - 2 * v)
-                                            c = faceA:Lerp(faceB, v)
+                                            local u = (x + 0.5 - tl) / (W - tl - tr)
+                                            local w2 = (y + 0.5 - tt) / (Hh - tt - tb)
+                                            local tx = math.clamp(math.floor(u * 32), 0, 31)
+                                            local ty = math.clamp(math.floor(w2 * 32), 0, 31)
+                                            c = faceA:Lerp(faceB, SWIRL[ty * 32 + tx + 1]) -- the swirl is stretched once over the face, like on the model
                                         else
                                             local rl, rt, rr, rb = dl / tl, dt / tt, dr / tr, db / tb
                                             local m = math.min(rl, rt, rr, rb)
@@ -9127,6 +9132,15 @@ local function main(character, mode)
                                 catBtns[i] = { btn = b, lbl = lbl, shine = shine, pressedUntil = 0 }
                                 skin[i] = { sk = sk, cur = 1 }
                             end
+                            -- the flip (like the SGI demo / SM64): the pressed button turns over, its back opens into the file page
+                            local card = Instance.new("ImageLabel")
+                            card.Name = "FileFlipCard"; card.BackgroundTransparency = 1; card.BorderSizePixel = 0
+                            card.AnchorPoint = Vector2.new(0.5, 0.5); card.ZIndex = 40; card.Visible = false; card.Parent = box
+                            pcall(function() card.ResampleMode = Enum.ResamplerMode.Pixelated end)
+                            local cardLbl = label(card, "", UDim2.fromScale(0.06, 0.12), UDim2.fromScale(0.88, 0.76))
+                            cardLbl.TextScaled = true; cardLbl.ZIndex = 41
+                            do local lc2 = Instance.new("UITextSizeConstraint"); lc2.MaxTextSize = 30; lc2.Parent = cardLbl end
+                            local FLIP_TIME = 0.75
                             local function setSkin(i, st)
                                 if skin[i].cur ~= st then skin[i].cur = st; catBtns[i].btn.ImageContent = skin[i].sk[st] end
                             end
@@ -9155,12 +9169,38 @@ local function main(character, mode)
                                 P.refresh()
                             end
                             local function activateCat(i)
+                                if P.flip then return end
                                 focusCat(i, true); previewHint()
-                                catBtns[i].pressedUntil = os.clock() + 0.18
-                                task.delay(0.18, function() if P.cat == nil and g.Enabled then openCat(CATS[i][1]) end end)
+                                P.flip = { i = i, t0 = os.clock(), opened = false }
+                            end
+                            local function stepFlip(t)
+                                local fl = P.flip
+                                if not fl then if card.Visible then card.Visible = false end return end
+                                if t - fl.t0 > FLIP_TIME + 1.5 then P.flip = nil; card.Visible = false; return end -- stale (the menu was closed in the middle of a flip)
+                                local c = CATS[fl.i]
+                                local p = math.clamp((t - fl.t0) / FLIP_TIME, 0, 1)
+                                local e = p * p * (3 - 2 * p)
+                                local cx0, cy0, w0, h0 = c[3] + c[5] / 2, c[4] + c[6] / 2, c[5], c[6]
+                                local cx1, cy1, w1, h1 = 0.5, 0.5, 0.8, 0.62 -- the button grows into the whole page while it turns
+                                local w = w0 + (w1 - w0) * e
+                                local h = h0 + (h1 - h0) * e
+                                local th = math.pi * e -- 0 = front, pi = back
+                                local front = th < math.pi / 2
+                                card.Size = UDim2.fromScale(math.max(w * math.abs(math.cos(th)), 0.004), h * (1 + 0.1 * math.sin(th)))
+                                card.Position = UDim2.fromScale(cx0 + (cx1 - cx0) * e, cy0 + (cy1 - cy0) * e)
+                                card.ImageContent = skin[fl.i].sk[front and 2 or 3]
+                                cardLbl.Text = front and c[1] or ""
+                                card.Visible = true
+                                if not front and not fl.opened then
+                                    fl.opened = true
+                                    openCat(c[1]) -- the file page is now behind the turning card
+                                end
+                                card.ImageTransparency = (p > 0.7) and ((p - 0.7) / 0.3) or 0
+                                cardLbl.TextTransparency = card.ImageTransparency
+                                if p >= 1 then P.flip = nil; card.Visible = false end
                             end
                             for i, cb in ipairs(catBtns) do
-                                cb.btn.MouseEnter:Connect(function() if P.cat == nil then focusCat(i, true); previewHint() end end)
+                                cb.btn.MouseEnter:Connect(function() if P.cat == nil and not P.flip then focusCat(i, true); previewHint() end end)
                                 cb.btn.Activated:Connect(function() if P.cat == nil then activateCat(i) end end)
                             end
                             filesB.Activated:Connect(function() if P.goFiles then P.goFiles() end end)
@@ -9188,6 +9228,7 @@ local function main(character, mode)
                             fxTrack(RunService.RenderStepped:Connect(function()
                                     if not g.Enabled then return end
                                     local t = os.clock()
+                                    stepFlip(t)
                                     if P.cat == nil and P.catShown then
                                         if P.attract then -- like the demo: the highlight walks over the buttons until you touch something
                                             local k = (math.floor(t * 0.8) % #CATS) + 1
@@ -9200,6 +9241,9 @@ local function main(character, mode)
                                             setSkin(i, (cb.pressedUntil > t and 3) or (P.catFocus == i and 2) or 1)
                                             cb.btn.Position = UDim2.fromScale(c[3], c[4] + (1 - e) * 0.22 + math.sin(t * 2 + i) * 0.004 * p)
                                             local a = 1 - math.clamp(p * 1.6, 0, 1)
+                                            if P.flip then
+                                                if P.flip.i == i then a = 1 else a = math.max(a, math.clamp((t - P.flip.t0) / 0.35, 0, 1)) end
+                                            end
                                             cb.btn.ImageTransparency = a
                                             cb.lbl.TextTransparency = a; cb.lbl.TextStrokeTransparency = a
                                             cb.shine.Position = UDim2.fromScale(((t * 0.45 + i * 0.37) % 2.2) - 0.5, 0.5)
