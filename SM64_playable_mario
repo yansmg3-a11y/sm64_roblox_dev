@@ -1,4 +1,4 @@
-shared.M64Build = "20261202-23" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-8" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -1591,6 +1591,40 @@ local function main(character, mode)
     local function s8(b, o) local x = buffer.readu8(b, o); if x >= 128 then x -= 256 end return x end
     _M.f3Hooks = {}
     -- N64 3-point filter: re-draw a picture K times bigger, blending only the 3 nearest texels (a triangle, not 4 texels)
+    -- GLOW EDGE FIX: see-through pixels used to be BLACK (0,0,0,alpha 0). The smoothing filter / the GPU then mixed that black into every
+    -- glowing edge = a black outline / background around the glowing pictures. Now every see-through pixel borrows the colour of the nearest
+    -- solid pixel (its alpha stays 0), so nothing dark is left to mix in. b = RGBA buffer, w x h
+    function _M.bleedAlpha(b, w, h)
+        local n = w * h
+        local has = buffer.create(n)
+        local any = false
+        for i = 0, n - 1 do
+            if buffer.readu8(b, i * 4 + 3) > 0 then buffer.writeu8(has, i, 1); any = true end
+        end
+        if not any then return end
+        for _ = 1, 4 do
+            local add = {}
+            for y = 0, h - 1 do
+                for x = 0, w - 1 do
+                    local i = y * w + x
+                    if buffer.readu8(has, i) == 0 then
+                        local j
+                        if x > 0 and buffer.readu8(has, i - 1) == 1 then j = i - 1
+                        elseif x < w - 1 and buffer.readu8(has, i + 1) == 1 then j = i + 1
+                        elseif y > 0 and buffer.readu8(has, i - w) == 1 then j = i - w
+                        elseif y < h - 1 and buffer.readu8(has, i + w) == 1 then j = i + w end
+                        if j then add[#add + 1] = i; add[#add + 1] = j end
+                    end
+                end
+            end
+            if #add == 0 then break end
+            for k = 1, #add, 2 do
+                local i, j = add[k], add[k + 1]
+                buffer.writeu8(b, i * 4, buffer.readu8(b, j * 4)); buffer.writeu8(b, i * 4 + 1, buffer.readu8(b, j * 4 + 1)); buffer.writeu8(b, i * 4 + 2, buffer.readu8(b, j * 4 + 2))
+                buffer.writeu8(has, i, 1)
+            end
+        end
+    end
     function _M.filter3(src, w, h, K, flip, crisp)
         local W, H = w * K, h * K
         local out = buffer.create(W * H * 4)
@@ -2155,6 +2189,7 @@ local function main(character, mode)
                             end
                         end
                     end
+                    if glow then pcall(_M.bleedAlpha, out, 96, 96) end -- no black around the glowing picture
                     return out
                 end
                 local baseImg = AS:CreateEditableImage({ Size = Vector2.new(AW, AH) })
@@ -2282,6 +2317,7 @@ local function main(character, mode)
                     end
                 end
                 isLow = on
+                _M.lodIsLow = on
                 if not on then pcall(healTex) end
             end
             local function updateLowFace()
@@ -2392,6 +2428,7 @@ local function main(character, mode)
                 return out, K
             end
             local function putRect(r, b) -- b = the box's pixels at 256 size
+                pcall(_M.bleedAlpha, b, r[3], r[4]) -- see-through pixels take the colour of the glow next to them (no black edge)
                 for y = 0, r[4] - 1 do buffer.copy(glow256, ((r[2] + y) * 256 + r[1]) * 4, b, y * r[3] * 4, r[3] * 4) end
                 return pushRect(r)
             end
@@ -3389,7 +3426,7 @@ local function main(character, mode)
         for j = 1, #ROT do
             local cf
             if j == 1 then cf = CFrame.new(pos) * CFrame.fromAxisAngle(CFG.BodyPitchAxis, bodyPitch * CFG.BodyPitchSign) * pose[j]
-            elseif ROT[j] == "Torso" then cf = CFrame.new(nodeT[j] + Vector3.new(0, torsoFwd * 0.15 * posScale, 0)) * tilt * pose[j]
+            elseif ROT[j] == "Torso" then cf = CFrame.new(nodeT[j] + Vector3.new(0, torsoFwd * 0.17 * posScale, 0)) * tilt * pose[j]
             elseif ROT[j] == "Head" and _M.headYaw then
                 cf = CFrame.new(nodeT[j]) * pose[j] * CFrame.fromAxisAngle(Vector3.new(1, 0, 0), _M.headYaw * CFG.HeadYawSign) * CFrame.fromAxisAngle(Vector3.new(0, 0, 1), _M.headPitch * CFG.HeadPitchSign)
             else cf = CFrame.new(nodeT[j]) * pose[j] end
@@ -3643,7 +3680,7 @@ local function main(character, mode)
         or touchJumpHeld
         or os.clock() - lastJumpPress < 0.25
     end
-    local function pressAttack() press.attack = os.clock() end
+    local function pressAttack() press.attack = os.clock(); held.attack = true end
     local function pressCrouch() press.crouch = os.clock(); held.crouch = true end
     local function releaseCrouch() held.crouch = false end
     UIS.JumpRequest:Connect(function()
@@ -3776,6 +3813,9 @@ local function main(character, mode)
             elseif k == Enum.KeyCode.LeftShift then
                 held.walk = false
             end
+            if (_M.attackKeyCode ~= nil and (input.KeyCode == _M.attackKeyCode or input.UserInputType == _M.attackKeyCode)) then
+                held.attack = false -- the attack button (B / E / click) was let go
+            end
     end)
     -- C-UP look mode (like SM64): Up arrow, right stick up or the C button on touch. Down arrow / right stick down / moving leaves it.
     _M.lookWant = false
@@ -3844,7 +3884,7 @@ local function main(character, mode)
                 end))
             end
             mk(top, "JUMP", 0.88, 0.824, 0.233, Color3.fromRGB(214, 40, 48), function() press.jump = os.clock(); lastJumpPress = os.clock(); touchJumpHeld = true end, function() touchJumpHeld = false end)
-            mk(low, "PUNCH\nKICK", 0.774, 0.83, 0.175, Color3.fromRGB(232, 150, 30), function() _M.attackSrc = "touch"; _M.attackKeyCode = nil; pressAttack() end)
+            mk(low, "PUNCH\nKICK", 0.774, 0.83, 0.175, Color3.fromRGB(232, 150, 30), function() _M.attackSrc = "touch"; _M.attackKeyCode = nil; pressAttack() end, function() held.attack = false end)
             mk(top, "CROUCH\nPOUND", 0.878, 0.588, 0.172, Color3.fromRGB(40, 80, 220), pressCrouch, releaseCrouch)
             mk(low, "EMOTE", 0.767, 0.621, 0.133, Color3.fromRGB(90, 90, 90), function()
                     _M.emoteIdx = (_M.emoteIdx or 0) % 3 + 1
@@ -3967,7 +4007,7 @@ local function main(character, mode)
                     press.jump = os.clock(); lastJumpPress = os.clock(); touchJumpHeld = true
                 end, function() touchJumpHeld = false end)
             local btnB = sprite("B"); place(btnB, LAY.B[1], LAY.B[2])
-            hold(btnB, function() _M.attackSrc = "touch"; _M.attackKeyCode = nil; pressAttack() end)
+            hold(btnB, function() _M.attackSrc = "touch"; _M.attackKeyCode = nil; pressAttack() end, function() held.attack = false end)
             local btnZ = sprite("Z"); place(btnZ, LAY.Z[1], LAY.Z[2])
             hold(btnZ, pressCrouch, releaseCrouch)
             local btnR = sprite("R"); place(btnR, LAY.R[1], LAY.R[2])
@@ -4868,7 +4908,7 @@ local function main(character, mode)
             end
         elseif state == "Skid" then
             moveYaw = skidFace -- jumping out of a turning skid: face AND move the new way, so landing doesn't spin him back around
-            launch("SideFlip", CFG.SideFlipV, dirOf(skidFace) * CFG.SideFlipSpeed, skidFace)
+            launch("SideFlip", CFG.SideFlipV, dirOf(skidFace) * CFG.SideFlipSpeed, skidFace + PI) -- like SM64: he flies the new way but the flip is drawn BACKWARDS (turned 180 degrees)
         else
             local n = 1
             if os.clock() - lastLand < CFG.ChainWindow then
@@ -4898,6 +4938,7 @@ local function main(character, mode)
         elseif from == "WallKick" then
             landAnim = "wall_kick_land"
         elseif from == "SideFlip" then
+            faceYaw = moveYaw -- the backwards flip ends: he turns to face the way he moved
             landAnim, landLock, landFreeze, landFriction = "general_land", math.max(0.45, trackLength("general_land", 0.75) * 0.98), true, 60
             fVel = fVel * 0.3
         elseif from == "TripleJump" or from == "Fly" then
@@ -5025,14 +5066,14 @@ local function main(character, mode)
         eat("attack")
         if carried then throwCarried() return end
         -- a dive (in the air, fast enough) or a slide kick (running fast) always wins, also with an item in the hand
-        local canMove = (state == "Walk" and fVel >= CFG.SlideKickMin)
+        local canMove = (state == "Walk" and fVel >= CFG.SlideKickMin and held.crouch)
         or (AIR[state] and state ~= "AirKick" and state ~= "Dive" and state ~= "GPStart" and state ~= "GroundPound" and state ~= "AirBonk" and flat(hv).Magnitude >= CFG.DiveMinSpeed)
         if not canMove then
             if _M.useHeldItem and _M.useHeldItem() then return end -- holding an item: B uses it
             -- (no item in the hand: B only punches / kicks. It no longer presses a game button, which sometimes was the Emote button.)
         end
         if state == "Idle" or state == "Walk" then
-            if state == "Walk" and fVel >= CFG.SlideKickMin then
+            if state == "Walk" and fVel >= CFG.SlideKickMin and held.crouch then
                 fVel = math.max(fVel, CFG.SlideKickSpeed)
                 faceYaw = moveYaw
                 setState("SlideKick")
@@ -5066,6 +5107,21 @@ local function main(character, mode)
                 play("air_kick", 1.9, 0.04)
             end
         end
+    end
+    _M.startSlideKick = function()
+        eat("attack")
+        if carried then throwCarried() return end
+        fVel = math.max(fVel, CFG.SlideKickSpeed)
+        faceYaw = moveYaw
+        setState("SlideKick")
+        play("slide_kick", 1, 0.04)
+        -- the kick dive: he hops forward, can bounce when he lands, and the low gravity of the hop fades back to normal falling
+        _M.skBounces, _M.skWasAir = 0, false
+        _M.skHop = CFG.JumpV * 0.3
+        local v0 = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(v0.X, _M.skHop, v0.Z)
+        launchGrace = 0.12
+        pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Freefall) end)
     end
     -- BREAKDANCE ATTACK: crouch (hold) + punch = Mario spins on the floor and sweeps his legs all around him
     local bdSeg = 1
@@ -5500,7 +5556,7 @@ local function main(character, mode)
         end
         if AIR[state] then
             if floor and cur.Y < 5 then onLand() end
-        elseif not floor and airTime > 0.12 and state ~= "Bonk" and state ~= "Swim" and state ~= "Ledge" and state ~= "LedgeClimb" then
+        elseif not floor and airTime > 0.12 and state ~= "Bonk" and state ~= "Swim" and state ~= "Ledge" and state ~= "LedgeClimb" and state ~= "SlideKick" then
             hv = dirOf(moveYaw) * fVel
             setState("Fall")
             play("general_fall")
@@ -5695,7 +5751,7 @@ local function main(character, mode)
             FXS.wasGliding = FXS.gliding
             root.AssemblyLinearVelocity = Vector3.new(hv.X, vy, hv.Z)
         else
-            if floor and t > slideBlock and (state == "Idle" or state == "Walk" or state == "Crouch" or state == "Crawl" or state == "Skid" or state == "Land" or state == "DiveSlide" or state == "SlideKick" or state == "Bonk") then
+            if floor and t > slideBlock and (state == "Idle" or state == "Walk" or state == "Crouch" or state == "Crawl" or state == "Skid" or state == "Land" or state == "DiveSlide" or state == "Bonk") then
                 local fh = workspace:Raycast(root.Position, Vector3.new(0, -(feetOffset() + 2.5), 0), rayParams)
                 if fh and fh.Normal.Y < math.cos(math.rad(CFG.SlideAngle)) then
                     local fd = flat(Vector3.new(0, -1, 0) + fh.Normal * fh.Normal.Y)
@@ -5764,7 +5820,7 @@ local function main(character, mode)
                 local e = emoteRequest
                 emoteRequest = nil
                 setState("Emote")
-                emoteLen = _M.LOOPED[e] and math.max(trackLength(e, 3), 3) or trackLength(e, 3)
+                emoteLen = (e == "breakdance") and math.huge or (_M.LOOPED[e] and math.max(trackLength(e, 3), 3) or trackLength(e, 3)) -- the breakdance emote keeps going until you move
                 fVel = 0
                 play(e, 1, 0.15)
             end
@@ -5777,6 +5833,8 @@ local function main(character, mode)
                     doJump()
                 elseif fresh("attack") and not held.crouch and state ~= "Emote" then
                     startAttack()
+                elseif fresh("attack") and held.crouch and (state == "Walk" or state == "Crawl") and fVel >= CFG.SlideKickMin then
+                    _M.startSlideKick() -- crouch + attack while running = SLIDE KICK (crouching turns him into "Crawl" at once, he is still fast)
                 elseif fresh("attack") and held.crouch and (state == "Crouch" or state == "Crawl") then
                     startBreakdance()
                 elseif state == "Emote" then
@@ -6011,7 +6069,13 @@ local function main(character, mode)
                     hitbox(root.Position, CFG.PunchRadius, CFG.Damage.kick, "kick", "breakdance")
                 end
                 if stateTime >= 0.9 then
-                    if held.crouch then
+                    if held.crouch and held.attack then
+                        setState("Breakdance") -- still holding crouch + attack: spin again (and again...)
+                        bdSeg = 1
+                        fVel = math.min(fVel, 6)
+                        curName = nil
+                        play("breakdance", 1.15, 0.05)
+                    elseif held.crouch then
                         setState("Crouch")
                     else
                         setState("Idle")
@@ -6019,7 +6083,33 @@ local function main(character, mode)
                     end
                 end
             elseif state == "SlideKick" then
-                fVel = math.max(0, fVel - CFG.SlideKickFriction * dt)
+                local skGround = humanoid.FloorMaterial ~= Enum.Material.Air and launchGrace <= 0
+                if skGround then
+                    fVel = math.max(0, fVel - CFG.SlideKickFriction * (held.attack and 0.7 or 1) * dt) -- B held: a longer slide
+                    if _M.skWasAir then -- just landed from the hop / a drop: bounce again while he is still fast (max 2 bounces, each one lower)
+                        _M.skWasAir = false
+                        if (_M.skBounces or 0) < 2 and fVel >= 18 then
+                            _M.skBounces = (_M.skBounces or 0) + 1
+                            local bv = (_M.skHop or 14) * (0.55 ^ _M.skBounces)
+                            local v1 = root.AssemblyLinearVelocity
+                            root.AssemblyLinearVelocity = Vector3.new(v1.X, bv, v1.Z)
+                            launchGrace = 0.12
+                            pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Freefall) end)
+                            skGround = false
+                        end
+                    end
+                else
+                    if airTime > 0.1 then _M.skWasAir = true end
+                    -- in the air: part of the gravity is cancelled at first (floaty kick dive) and it slowly fades back to a normal fall
+                    local k = math.clamp(airTime / 0.9, 0, 1)
+                    local v2 = root.AssemblyLinearVelocity
+                    if v2.Y < 0 then root.AssemblyLinearVelocity = Vector3.new(v2.X, v2.Y + workspace.Gravity * (1 - k) * 0.55 * dt, v2.Z) end
+                    if airTime > 1.1 then -- fell for too long: back to the normal falling
+                        hv = dirOf(moveYaw) * fVel
+                        setState("Fall")
+                        play("general_fall", 1, 0.15)
+                    end
+                end
                 if (_M.recoil or 0) > 0 then -- hit a wall: slides backwards for a moment
                     _M.recoil -= dt
                     fVel = 0
@@ -6038,7 +6128,7 @@ local function main(character, mode)
                     end
                 end
                 if (_M.recoil or 0) > 0 then
-                elseif stateTime > 0.7 or fVel < 4 then
+                elseif humanoid.FloorMaterial ~= Enum.Material.Air and launchGrace <= 0 and ((not held.attack and stateTime > 0.7) or fVel < (held.attack and 1.5 or 4) or stateTime > 3) then -- holding B = he slides until he stops (never ends in the air)
                     landAnim, landLock, landFreeze, landFriction = "crouch_from_slide_kick", 0.5, false, 50
                     setState("Land")
                     play(landAnim, 1, 0.05)
