@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-8" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-9" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -5074,10 +5074,7 @@ local function main(character, mode)
         end
         if state == "Idle" or state == "Walk" then
             if state == "Walk" and fVel >= CFG.SlideKickMin and held.crouch then
-                fVel = math.max(fVel, CFG.SlideKickSpeed)
-                faceYaw = moveYaw
-                setState("SlideKick")
-                play("slide_kick", 1, 0.04)
+                _M.startSlideKick() -- one place starts every slide kick (hop, slopes, bounces)
             else
                 comboQueued = false
                 setState("Punch1")
@@ -5116,7 +5113,7 @@ local function main(character, mode)
         setState("SlideKick")
         play("slide_kick", 1, 0.04)
         -- the kick dive: he hops forward, can bounce when he lands, and the low gravity of the hop fades back to normal falling
-        _M.skBounces, _M.skWasAir = 0, false
+        _M.skBounces, _M.skWasAir, _M.skImpact, _M.skDown = 0, false, 0, false
         _M.skHop = CFG.JumpV * 0.3
         local v0 = root.AssemblyLinearVelocity
         root.AssemblyLinearVelocity = Vector3.new(v0.X, _M.skHop, v0.Z)
@@ -6084,26 +6081,53 @@ local function main(character, mode)
                 end
             elseif state == "SlideKick" then
                 local skGround = humanoid.FloorMaterial ~= Enum.Material.Air and launchGrace <= 0
+                -- the slope under him (like the belly slide): which way is downhill and how steep it is
+                local kh = workspace:Raycast(root.Position, Vector3.new(0, -(feetOffset() + 2.5), 0), rayParams)
+                local kAng = kh and math.acos(math.clamp(kh.Normal.Y, -1, 1)) or 0
+                local kd = (kh and kAng > math.rad(4)) and flat(Vector3.new(0, -1, 0) + kh.Normal * kh.Normal.Y) or Vector3.zero
+                _M.skDown = false
                 if skGround then
-                    fVel = math.max(0, fVel - CFG.SlideKickFriction * (held.attack and 0.7 or 1) * dt) -- B held: a longer slide
-                    if _M.skWasAir then -- just landed from the hop / a drop: bounce again while he is still fast (max 2 bounces, each one lower)
+                    local fr = CFG.SlideKickFriction * (held.attack and 0.7 or 1) -- B held: a longer slide
+                    if kd.Magnitude > 0.05 then
+                        local sinA = math.sin(kAng)
+                        local yd = yawOf(kd.Unit)
+                        -- he slowly turns toward the downhill direction (the steeper the slope, the faster he turns) ...
+                        moveYaw += math.clamp(angDiff(moveYaw, yd), -math.rad(110) * sinA * dt * 3, math.rad(110) * sinA * dt * 3)
+                        local along = math.cos(angDiff(moveYaw, yd)) -- 1 = straight downhill, -1 = straight uphill
+                        -- ... speeds up going down (and the floor grips him less), slows down going up
+                        local fric = along > 0 and fr * math.max(0.1, 1 - 2.5 * sinA * along) or fr
+                        fVel = math.clamp(fVel + CFG.SlideAccel * sinA * along * 1.4 * dt - fric * dt, 0, CFG.SlideMax)
+                        _M.skDown = along > 0.2 and fVel > 6
+                    else
+                        fVel = math.max(0, fVel - fr * dt)
+                    end
+                    faceYaw = moveYaw
+                    if _M.skWasAir then -- just landed from the hop / a drop: he bounces again while he is still fast (each bounce lower)
                         _M.skWasAir = false
-                        if (_M.skBounces or 0) < 2 and fVel >= 18 then
+                        local impact = -(_M.skImpact or 0)
+                        _M.skImpact = 0
+                        if (_M.skBounces or 0) < 4 and fVel >= 14 and impact > 5 then
                             _M.skBounces = (_M.skBounces or 0) + 1
-                            local bv = (_M.skHop or 14) * (0.55 ^ _M.skBounces)
-                            local v1 = root.AssemblyLinearVelocity
-                            root.AssemblyLinearVelocity = Vector3.new(v1.X, bv, v1.Z)
+                            -- a harder landing (a long drop) = a higher bounce; he keeps his speed through it
+                            local bv = math.clamp(math.max((_M.skHop or 14) * (0.55 ^ _M.skBounces), impact * 0.5), 4, CFG.JumpV * 0.9)
+                            local hd = dirOf(moveYaw) * fVel
+                            root.AssemblyLinearVelocity = Vector3.new(hd.X, bv, hd.Z)
                             launchGrace = 0.12
                             pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Freefall) end)
                             skGround = false
                         end
                     end
                 else
-                    if airTime > 0.1 then _M.skWasAir = true end
+                    if airTime > 0.05 then _M.skWasAir = true end
+                    local v2 = root.AssemblyLinearVelocity
+                    _M.skImpact = math.min(_M.skImpact or 0, v2.Y) -- the fastest he fell (for the bounce)
                     -- in the air: part of the gravity is cancelled at first (floaty kick dive) and it slowly fades back to a normal fall
                     local k = math.clamp(airTime / 0.9, 0, 1)
-                    local v2 = root.AssemblyLinearVelocity
-                    if v2.Y < 0 then root.AssemblyLinearVelocity = Vector3.new(v2.X, v2.Y + workspace.Gravity * (1 - k) * 0.55 * dt, v2.Z) end
+                    local vy2 = v2.Y
+                    if vy2 < 0 then vy2 = vy2 + workspace.Gravity * (1 - k) * 0.55 * dt end
+                    -- he keeps the speed he had on the floor (off a ledge or a slope he does not just drop straight down)
+                    local hd = dirOf(moveYaw) * fVel
+                    root.AssemblyLinearVelocity = Vector3.new(hd.X, vy2, hd.Z)
                     if airTime > 1.1 then -- fell for too long: back to the normal falling
                         hv = dirOf(moveYaw) * fVel
                         setState("Fall")
@@ -6128,7 +6152,7 @@ local function main(character, mode)
                     end
                 end
                 if (_M.recoil or 0) > 0 then
-                elseif humanoid.FloorMaterial ~= Enum.Material.Air and launchGrace <= 0 and ((not held.attack and stateTime > 0.7) or fVel < (held.attack and 1.5 or 4) or stateTime > 3) then -- holding B = he slides until he stops (never ends in the air)
+                elseif humanoid.FloorMaterial ~= Enum.Material.Air and launchGrace <= 0 and ((not held.attack and stateTime > 0.7 and not _M.skDown) or fVel < (held.attack and 1.5 or 4) or stateTime > (_M.skDown and 10 or 3)) then -- holding B = he slides until he stops (never ends in the air); down a slope he keeps sliding
                     landAnim, landLock, landFreeze, landFriction = "crouch_from_slide_kick", 0.5, false, 50
                     setState("Land")
                     play(landAnim, 1, 0.05)
