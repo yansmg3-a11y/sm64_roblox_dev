@@ -1,4 +1,4 @@
-shared.M64Build = "20261202-23" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261202-26" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2282,6 +2282,7 @@ local function main(character, mode)
                     end
                 end
                 isLow = on
+                _M.lodIsLow = on
                 if not on then pcall(healTex) end
             end
             local function updateLowFace()
@@ -2302,7 +2303,7 @@ local function main(character, mode)
                     local want = false
                     if shared.M64LOD ~= false then
                         local d = (cam.CFrame.Position - root.Position).Magnitude
-                        local lim = tonumber(shared.M64LODDist) or 100 -- studs from the camera where he turns into the low Mario (one distance, standing or moving)
+                        local lim = tonumber(shared.M64LODDist) or 18 -- studs from the camera where he turns into the low Mario (one distance, standing or moving)
                         if isLow then lim = lim * 0.9 end -- small margin so he does not flicker
                         want = d > lim
                     end
@@ -2315,6 +2316,161 @@ local function main(character, mode)
                 end
             end
         end)
+    end
+    -- CUSTOM MARIO TEXTURE + GLOW BY IMAGE ID (menu > "Custom texture / glow ID", or set shared.M64TextureId / shared.M64GlowId before running).
+    --   texture ID = Mario's whole body picture (same layout as the built-in 256x256 texture)
+    --   glow ID    = a see-through picture in the SAME layout: only the parts that must glow in the dark are painted, the rest is transparent
+    do
+        local C = { tex = nil, glow = nil, texRaw = "", glowRaw = "" }
+        _M.custom = C
+        local function parseId(v)
+            local n = tostring(v or ""):match("%d+")
+            return n and ("rbxassetid://" .. n) or nil
+        end
+        local function toContent(uri)
+            if not uri then return nil end
+            local ok, c = pcall(function() return Content.fromUri(uri) end)
+            return ok and c or nil
+        end
+        local ovs, mask = {}, nil
+        local function ensureOverlays()
+            if next(ovs) then return end
+            pcall(function()
+                local mi = _M.AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
+                local mb = buffer.create(16); buffer.fill(mb, 0, 255, 16)
+                mi:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), mb)
+                if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = mi end
+                mask = Content.fromObject(mi)
+            end)
+            for _, name in ipairs(ROT) do
+                local mp = piece[name]
+                if mp and mp:IsA("MeshPart") and CFG.MeshRef[mp] then
+                    local ov = mp:Clone()
+                    ov.Name = "M64_CustomGlow_" .. name
+                    for _, ch in ipairs(ov:GetChildren()) do ch:Destroy() end
+                    ov.Anchored = false; ov.CanCollide = false; ov.CanQuery = false; ov.CanTouch = false; ov.Massless = true; ov.CastShadow = false
+                    ov.Size = mp.Size * 1.005
+                    ov.CFrame = mp.CFrame
+                    pcall(function() ov.TextureContent = Content.none end)
+                    pcall(function() ov.TextureID = "" end)
+                    local sa = Instance.new("SurfaceAppearance")
+                    sa.AlphaMode = Enum.AlphaMode.Transparency
+                    pcall(function() if mask then sa.EmissiveMaskContent = mask end end)
+                    pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
+                    pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
+                    sa.Parent = ov
+                    local w = Instance.new("Weld")
+                    w.Part0 = mp; w.Part1 = ov; w.C0 = CFrame.new(); w.Parent = ov
+                    ov.Transparency = 1
+                    ov.Parent = marioModel
+                    ovs[#ovs + 1] = { ov = ov, mp = mp, sa = sa }
+                end
+            end
+        end
+        local function apply()
+            C.tex, C.glow = parseId(C.texRaw), parseId(C.glowRaw)
+            C.texC = toContent(C.tex)
+            _M.customGlowActive = C.glow ~= nil
+            if C.glow and not _M.lodIsLow then ensureOverlays() end
+            local gc = toContent(C.glow)
+            for _, o in ipairs(ovs) do
+                pcall(function() if gc then o.sa.ColorMapContent = gc else o.sa.ColorMap = "" end end)
+            end
+            if not C.tex and CFG.TextureId == "" and _M.textureContent and not _M.lodIsLow then -- back to the built-in texture
+                for _, mp in pairs(piece) do
+                    if mp:IsA("MeshPart") and CFG.MeshRef[mp] and not mp:FindFirstChildOfClass("SurfaceAppearance") then
+                        pcall(function() mp.TextureContent = _M.textureContent end)
+                    end
+                end
+            end
+        end
+        _M.applyCustom = apply
+        C.texRaw, C.glowRaw = tostring(shared.M64TextureId or ""), tostring(shared.M64GlowId or "")
+        task.spawn(function()
+            task.wait(0.6)
+            pcall(apply)
+            while marioModel.Parent do
+                task.wait(0.25)
+                pcall(function()
+                    local low = _M.lodIsLow == true
+                    if C.glow and not next(ovs) and not low then apply() end
+                    if C.texC and not low then
+                        for _, mp in pairs(piece) do
+                            if mp:IsA("MeshPart") and CFG.MeshRef[mp] and not mp:FindFirstChildOfClass("SurfaceAppearance") then
+                                local same = false
+                                pcall(function() same = mp.TextureContent.Uri == C.tex end)
+                                if not same then mp.TextureContent = C.texC end
+                            end
+                        end
+                    end
+                    local glowOn = shared.M64Glow ~= false
+                    for _, o in ipairs(ovs) do
+                        local show = C.glow ~= nil and glowOn and not low and o.mp.Parent ~= nil and o.mp.Transparency < 0.5
+                        o.ov.Transparency = show and 0 or 1
+                        pcall(function() o.sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
+                    end
+                end)
+            end
+        end)
+        -- the little window for typing the two IDs (phone friendly)
+        function _M.openIdUI()
+            local pg = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            if not pg then return end
+            local old = pg:FindFirstChild("M64IdUI")
+            if old then old:Destroy() return end
+            local gui = Instance.new("ScreenGui")
+            gui.Name = "M64IdUI"; gui.ResetOnSpawn = false; gui.DisplayOrder = 1000; gui.IgnoreGuiInset = true
+            local fr = Instance.new("Frame")
+            fr.AnchorPoint = Vector2.new(0.5, 0.5); fr.Position = UDim2.fromScale(0.5, 0.5); fr.Size = UDim2.fromOffset(330, 292)
+            fr.BackgroundColor3 = Color3.fromRGB(24, 24, 28); fr.BackgroundTransparency = 0.04; fr.BorderSizePixel = 0; fr.Parent = gui
+            local cr = Instance.new("UICorner"); cr.CornerRadius = UDim.new(0, 12); cr.Parent = fr
+            local function label(txt, y, size, color)
+                local l = Instance.new("TextLabel")
+                l.BackgroundTransparency = 1; l.Position = UDim2.fromOffset(12, y); l.Size = UDim2.new(1, -24, 0, size == 15 and 24 or 30)
+                l.Font = size == 15 and Enum.Font.GothamBold or Enum.Font.Gotham; l.TextSize = size; l.TextWrapped = true
+                l.TextColor3 = color or Color3.new(1, 1, 1); l.TextXAlignment = Enum.TextXAlignment.Left; l.TextYAlignment = Enum.TextYAlignment.Top
+                l.Text = txt; l.Parent = fr
+                return l
+            end
+            local function box(y, ph, val)
+                local b = Instance.new("TextBox")
+                b.Position = UDim2.fromOffset(12, y); b.Size = UDim2.new(1, -24, 0, 34)
+                b.BackgroundColor3 = Color3.fromRGB(45, 45, 52); b.BorderSizePixel = 0
+                b.Font = Enum.Font.GothamMedium; b.TextSize = 14; b.TextColor3 = Color3.new(1, 1, 1)
+                b.PlaceholderText = ph; b.PlaceholderColor3 = Color3.fromRGB(150, 150, 160)
+                b.Text = val; b.ClearTextOnFocus = false; b.TextXAlignment = Enum.TextXAlignment.Left
+                local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = b
+                local bp = Instance.new("UIPadding"); bp.PaddingLeft = UDim.new(0, 8); bp.Parent = b
+                b.Parent = fr
+                return b
+            end
+            label("Custom Mario texture", 8, 15)
+            label("Texture ID (the whole body picture)", 36, 12, Color3.fromRGB(200, 200, 210))
+            local b1 = box(60, "image ID, e.g. 123456789", C.texRaw)
+            label("Glow ID (see-through picture: only the glowing parts)", 100, 12, Color3.fromRGB(200, 200, 210))
+            local b2 = box(128, "image ID (optional)", C.glowRaw)
+            local status = label("Use IMAGE ids (not Decal ids). Same layout as Mario's built-in texture.", 168, 11, Color3.fromRGB(255, 190, 90))
+            local function button(txt, x, w, color, fn)
+                local b = Instance.new("TextButton")
+                b.Position = UDim2.new(0, x, 1, -54); b.Size = UDim2.fromOffset(w, 40)
+                b.BackgroundColor3 = color; b.BorderSizePixel = 0; b.AutoButtonColor = true
+                b.Font = Enum.Font.GothamBold; b.TextSize = 14; b.TextColor3 = Color3.new(1, 1, 1); b.Text = txt
+                local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 8); bc.Parent = b
+                b.MouseButton1Click:Connect(fn); b.Parent = fr
+            end
+            button("Apply", 12, 98, Color3.fromRGB(46, 160, 67), function()
+                C.texRaw, C.glowRaw = b1.Text, b2.Text
+                pcall(apply)
+                status.Text = (C.tex or C.glow) and ("Applied. Texture: " .. (C.tex and "yes" or "no") .. "   Glow: " .. (C.glow and "yes" or "no")) or "Nothing to apply (no number found)."
+            end)
+            button("Reset", 116, 98, Color3.fromRGB(190, 60, 50), function()
+                b1.Text, b2.Text, C.texRaw, C.glowRaw = "", "", "", ""
+                pcall(apply)
+                status.Text = "Back to the normal Mario texture."
+            end)
+            button("Close", 220, 98, Color3.fromRGB(70, 70, 80), function() gui:Destroy() end)
+            gui.Parent = pg
+        end
     end
     -- ALWAYS-BRIGHT FACE PARTS (classic Mario and Luigi): the eyes, the hair / sideburns / mustache, the overall buttons and the emblem on
     -- the cap are painted into Mario's one body texture, so the night made them dark like everything else. Here a see-through copy of just
@@ -2684,13 +2840,13 @@ local function main(character, mode)
                             local obj = nil
                             pcall(function() obj = c.mp.TextureContent.Object end)
                             -- swap the body between the normal texture (glow OFF) and the one without the glowing pictures (glow ON)
-                            if glowOn and dispContent and obj == srcImg then
+                            if glowOn and dispContent and obj == srcImg and not _M.customGlowActive then
                                 c.mp.TextureContent = dispContent; obj = dispImg
-                            elseif (not glowOn or not dispContent) and dispImg and obj == dispImg then
+                            elseif (not glowOn or not dispContent or _M.customGlowActive) and dispImg and obj == dispImg then
                                 c.mp.TextureContent = Content.fromObject(srcImg); obj = srcImg
                             end
                             local same = (obj == srcImg) or (dispImg ~= nil and obj == dispImg)
-                            c.ov.Transparency = (((c.mp.Transparency > 0.5) or not same) or not glowOn) and 1 or 0
+                            c.ov.Transparency = (((c.mp.Transparency > 0.5) or not same) or not glowOn or _M.customGlowActive) and 1 or 0
                         end
                     end)
                     task.wait(0.1)
@@ -4868,7 +5024,7 @@ local function main(character, mode)
             end
         elseif state == "Skid" then
             moveYaw = skidFace -- jumping out of a turning skid: face AND move the new way, so landing doesn't spin him back around
-            launch("SideFlip", CFG.SideFlipV, dirOf(skidFace) * CFG.SideFlipSpeed, skidFace)
+            launch("SideFlip", CFG.SideFlipV, dirOf(skidFace) * CFG.SideFlipSpeed, skidFace + PI) -- like SM64: he flies the new way but the flip is drawn BACKWARDS (turned 180 degrees)
         else
             local n = 1
             if os.clock() - lastLand < CFG.ChainWindow then
@@ -4898,6 +5054,7 @@ local function main(character, mode)
         elseif from == "WallKick" then
             landAnim = "wall_kick_land"
         elseif from == "SideFlip" then
+            faceYaw = moveYaw -- the backwards flip ends: he turns to face the way he moved
             landAnim, landLock, landFreeze, landFriction = "general_land", math.max(0.45, trackLength("general_land", 0.75) * 0.98), true, 60
             fVel = fVel * 0.3
         elseif from == "TripleJump" or from == "Fly" then
@@ -8438,6 +8595,7 @@ local function main(character, mode)
                 { "Play as Stant", function() return PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true end, function() local on = (PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true); PC.Stant = not on; if PC.Stant then PC.Luigi = false; PC.Kit = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true then return "Character: STANT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or "MARIO")) .. "  (tap = Stant)" end },
                 { "Play as SMGyan", function() return PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true end, function() local on = (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true); PC.SMGyan = not on; if PC.SMGyan then PC.Luigi = false; PC.Kit = false; PC.Stant = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true then return "Character: SMGYAN  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and "STANT" or "MARIO"))) .. "  (tap = SMGyan)" end },
                 { "Play as The Kit", function() return PC.Kit == true and PC.Luigi ~= true end, function() PC.Kit = not (PC.Kit == true); if PC.Kit then PC.Luigi = false; PC.Stant = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Kit == true and PC.Luigi ~= true then return "Character: THE KIT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or "MARIO") .. "  (tap = The Kit)" end },
+                { "Custom texture / glow ID", function() return _M.custom ~= nil and (_M.custom.tex ~= nil or _M.custom.glow ~= nil) end, function() if _M.openIdUI then _M.openIdUI() end end, nil, function() local c = _M.custom; if c and (c.tex or c.glow) then return "Custom texture / glow ID: ON  (tap to change)" end return "Custom texture / glow ID: OFF  (tap to type an image ID for Mario's texture and glow)" end },
                 { "Low model when far", function() return shared.M64LOD ~= false end, function() shared.M64LOD = not (shared.M64LOD ~= false) end, nil, function() return (shared.M64LOD ~= false) and "Low model when far: ON  (Mario changes to a simple model when far away or walking far)" or "Low model when far: OFF" end },
                 { "Glow in the dark", function() return shared.M64Glow ~= false end, function() shared.M64Glow = not (shared.M64Glow ~= false); if shared.M64LitApply then pcall(shared.M64LitApply) end end, nil, function() return (shared.M64Glow ~= false) and "Glow in the dark: ON  (eyes, buttons, emblem, The Kit, SMGyan's face stay bright)" or "Glow in the dark: OFF  (original textures, lit like the world)" end },
                 { "Others See My Animations (R15)", function() return _M.mimicOn ~= false end,
