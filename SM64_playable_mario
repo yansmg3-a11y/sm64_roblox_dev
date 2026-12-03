@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-3" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-4" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2964,7 +2964,7 @@ local function main(character, mode)
         return root.Size.Y / 2 + humanoid.HipHeight
     end
     function _M.bodyC0()
-        return CFrame.new(0, -rigFeet() + 0.114 * S + _M.groundAdj, 0) * CFrame.Angles(0, CFG.FacingOffset + (_M.sfFlip or 0), 0)
+        return CFrame.new(0, -rigFeet() + 0.114 * S + _M.groundAdj, 0) * CFrame.Angles(0, CFG.FacingOffset, 0)
     end
     -- lowest point of Mario's parts (world Y); used to keep his shoes exactly on the floor
     local function lowestY()
@@ -6260,7 +6260,6 @@ local function main(character, mode)
             local wkT = (state == "Land" and landAnim == "wall_kick_land") and PI or 0
             _M.wkFlip = (_M.wkFlip or 0) + (wkT - (_M.wkFlip or 0)) * (1 - math.exp(-14 * dt))
         end
-        _M.sfFlip = (state == "SideFlip") and PI or 0 -- SM64 side flip: he flips facing BACKWARDS (away from where he travels)
         root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, faceYaw + (_M.wkFlip or 0), 0)
         local pitchT, rollT = 0, 0
         if state == "Walk" then
