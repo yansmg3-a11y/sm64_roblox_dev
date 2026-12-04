@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-13" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-16" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -8104,7 +8104,7 @@ local function main(character, mode)
             end
             local function applyMirror(d, on)
                 local old = d:FindFirstChild("M64MirrorSA")
-                if not on or shared.M64MetalMirror == false then -- (off, or the "original texture" look is chosen in the menu)
+                if not on or shared.M64MetalMirror == false then -- (off, or the "original texture" look is chosen in the menu; at first load it is the REFLECTING look, no picture)
                     if old then old:Destroy() end
                     return false
                 end
@@ -8182,8 +8182,8 @@ local function main(character, mode)
                                 d.Color = METAL_COLOR
                             end
                             d.Material = Enum.Material.Metal
-                            d.Reflectance = (ref and metalImg) and 0.25 or 0.4
-                            if applyMirror(d, true) then d.Reflectance = 0 end -- real skybox reflection instead of the picture
+                            d.Reflectance = 1 -- full shine
+                            applyMirror(d, true) -- real skybox reflection instead of the picture (shine stays 1)
                         else
                             applyMirror(d, false)
                             if _M.SAStore and _M.SAStore[d] then _M.SAStore[d].Parent = d; _M.SAStore[d] = nil end
