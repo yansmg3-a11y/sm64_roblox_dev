@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-12" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-13" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -8104,12 +8104,12 @@ local function main(character, mode)
             end
             local function applyMirror(d, on)
                 local old = d:FindFirstChild("M64MirrorSA")
-                if not on then
+                if not on or shared.M64MetalMirror == false then -- (off, or the "original texture" look is chosen in the menu)
                     if old then old:Destroy() end
                     return false
                 end
                 if old then return true end
-                if not d:IsA("MeshPart") or shared.M64MetalMirror == false then return false end
+                if not d:IsA("MeshPart") then return false end
                 local mc = mirrorContent()
                 if not mc then return false end
                 local ok = pcall(function()
@@ -8227,6 +8227,36 @@ local function main(character, mode)
                 end)
             end
             _M.f3Hooks[#_M.f3Hooks + 1] = function() if FXS.metal then applyMetal(true) end end
+            -- TEST: the SM64 metal picture as the real skybox (all 6 sides), to check that Metal Mario really reflects the sky.
+            -- The game's own sky is put aside while the test is on and comes back when it is turned off.
+            function _M.metalSkyTest(on)
+                local L = game:GetService("Lighting")
+                local test = L:FindFirstChild("M64MetalSkyTest")
+                if on then
+                    local id = EMB64.getImg("metal")
+                    if not id then return false end
+                    if not _M.mskyOld then
+                        _M.mskyOld = {}
+                        for _, c in ipairs(L:GetChildren()) do
+                            if c:IsA("Sky") and c.Name ~= "M64MetalSkyTest" then _M.mskyOld[#_M.mskyOld + 1] = c; c.Parent = nil end
+                        end
+                    end
+                    if not test then test = Instance.new("Sky"); test.Name = "M64MetalSkyTest" end
+                    for _, side in ipairs({ "Bk", "Dn", "Ft", "Lf", "Rt", "Up" }) do pcall(function() test["Skybox" .. side] = id end) end
+                    pcall(function() test.CelestialBodiesShown = false end)
+                    test.Parent = L
+                    _M.mskyOn = true
+                else
+                    if test then test:Destroy() end
+                    if _M.mskyOld then
+                        for _, c in ipairs(_M.mskyOld) do pcall(function() c.Parent = L end) end
+                        _M.mskyOld = nil
+                    end
+                    _M.mskyOn = false
+                end
+                return true
+            end
+            _M.reapplyMetal = function() if FXS.metal then applyMetal(true) end end
             local function setMetal(on, silent)
                 FXS.metal = on and true or false
                 if not silent then sfx("cap") end
@@ -8783,6 +8813,8 @@ local function main(character, mode)
                 { "Stairs Assist", function() return opts.stairs ~= false end, function() opts.stairs = not (opts.stairs ~= false) end, nil, function() return (opts.stairs ~= false) and "Low steps are climbed by walking and stairs never make him slide" or "Stairs Assist off: steps and slopes work like before" end },
                 { "Wing Cap (X)", function() return FXS.wing end, function() setWing(not FXS.wing) end },
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
+                { "  Metal: Reflecting look", function() return shared.M64MetalMirror ~= false end, function() shared.M64MetalMirror = not (shared.M64MetalMirror ~= false); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (shared.M64MetalMirror ~= false) and "Metal Mario:  REFLECTING  (real sky reflections, default)" or "Metal Mario:  ORIGINAL TEXTURE  (the SM64 metal picture)" end },
+                { "  Metal Sky Test", function() return _M.mskyOn == true end, function() _M.metalSkyTest(not (_M.mskyOn == true)); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (_M.mskyOn == true) and "Metal Sky Test:  ON  (the metal picture is the skybox: turn the Metal Cap on and look for it in Mario)" or "Metal Sky Test:  OFF" end },
                 { "UPDATE SCRIPT", function() return false end, function() shared.M64Update() end, nil, function() return "UPDATE SCRIPT" .. (shared.M64UpdStatus and ("  -  " .. shared.M64UpdStatus) or "") end, { on = Color3.fromRGB(60, 130, 240), off = Color3.fromRGB(45, 75, 140) } },
                 { "3-Point Filter (SM64)", function() return CFG.SM64Filter end, function() CFG.SM64Filter = not CFG.SM64Filter; if _M.retexture then _M.retexture() end end },
                 { "Mario Voice", function() return opts.voice end, function() opts.voice = not opts.voice end },
