@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-21" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-24" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -3771,6 +3771,59 @@ local function main(character, mode)
             end, false, 3000, Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonX, Enum.KeyCode.ButtonY, Enum.KeyCode.ButtonR1)
         end)
     end
+    -- ROBLOX'S OWN EMOTES WHEEL (CoreGui): on a controller it kept opening when attacking, because the CoreScripts bind those buttons
+    -- above our block. So while the controller is the active input, the wheel is switched off (official switches + hidden / removed
+    -- in CoreGui), and it comes back by itself when you go back to keyboard / touch.
+    do
+        local SG = game:GetService("StarterGui")
+        local CG = game:GetService("CoreGui")
+        local off = false
+        local function isPadInput()
+            local okT, t = pcall(function() return UIS:GetLastInputType() end)
+            return okT and t ~= nil and string.sub(t.Name, 1, 7) == "Gamepad"
+        end
+        local function hideWheel()
+            pcall(function() SG:SetCore("EmotesMenuOpen", false) end) -- closes it if it is open
+            pcall(function() SG:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, false) end) -- and cannot be opened
+            pcall(function()
+                local rg = CG:FindFirstChild("RobloxGui")
+                if not rg then return end
+                for _, ch in ipairs(rg:GetChildren()) do
+                    if string.find(string.lower(ch.Name), "emote", 1, true) then
+                        if ch:IsA("LayerCollector") then ch.Enabled = false
+                        elseif ch:IsA("GuiObject") then ch.Visible = false end
+                    end
+                end
+            end)
+        end
+        local function showWheel()
+            pcall(function() SG:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, true) end)
+            pcall(function()
+                local rg = CG:FindFirstChild("RobloxGui")
+                if not rg then return end
+                for _, ch in ipairs(rg:GetChildren()) do
+                    if string.find(string.lower(ch.Name), "emote", 1, true) then
+                        if ch:IsA("LayerCollector") then ch.Enabled = true
+                        elseif ch:IsA("GuiObject") then ch.Visible = true end
+                    end
+                end
+            end)
+        end
+        shared.M64EmoteWheelRestore = showWheel
+        task.spawn(function()
+            while not PK.killed do
+                if isPadInput() and not _M.menuBlock then
+                    off = true
+                    hideWheel()
+                elseif off then
+                    off = false
+                    showWheel()
+                end
+                task.wait(0.1)
+            end
+            if off then showWheel() end
+        end)
+    end
     -- CONTROLLER ON A PHONE / TABLET: the SM64 touch buttons hide while you play with the controller and come back when you touch the screen
     do
         local function isPad(t) return t ~= nil and string.sub(t.Name, 1, 7) == "Gamepad" end
@@ -7353,6 +7406,18 @@ local function main(character, mode)
                 if GRASS_MATS[m] then return STEP.grass end
                 if DIRT_MATS[m] then return STEP.dirt end
                 return STEP.default
+            end
+            -- for OTHER PLAYERS (multiplayer): the step sound for the material under THEIR feet: your custom Steps folder first, then the built-in ones
+            -- returns: the sound to clone, its loudness multiplier, and whether it is a custom (GitHub) one
+            _M.peerStepSound = function(m, metal)
+                local custom = _M.STEPS.pick(m.Name, metal == true, "step")
+                if custom then return custom, 1, true end
+                if metal then return STEP.metal, 2.5, false end
+                if SAND_MATS[m] then return STEP.sand, 2.5, false end
+                if WOOD_MATS[m] then return STEP.wood, 2.5, false end
+                if GRASS_MATS[m] then return STEP.grass, 2.5, false end
+                if DIRT_MATS[m] then return STEP.dirt, 1, false end
+                return STEP.default, 1, false
             end
             local function playStep(snd, lo, hi, vol)
                 if not opts.sound then return end
@@ -11948,6 +12013,43 @@ local function main(character, mode)
                 if not forced and now-(soundCooldowns[name] or -1e5)<0.27 then return end
                 soundCooldowns[name] = now
                 if PK.stant and _M.STANT_TEXT[name] then _M.stantBubble(root, _M.STANT_TEXT[name], CFG.ModelHeight) return end
+                if name == "step" then -- the floor material under THEIR feet picks the sound (it used to be the one dirt sound for everyone)
+                    local okM, mat = pcall(function()
+                        local rp = RaycastParams.new()
+                        rp.FilterType = Enum.RaycastFilterType.Exclude
+                        rp.FilterDescendantsInstances = { character }
+                        local r = workspace:Raycast(root.Position, Vector3.new(0, -(feetOffset() + 3), 0), rp)
+                        return r and r.Material or nil
+                    end)
+                    if okM and mat then
+                        local metal = peerPlayer ~= nil and peerPlayer:GetAttribute("M64Metal") == true
+                        local tmpl, gain, isCustom
+                        if _M.peerStepSound then
+                            local okS, a, b, c = pcall(_M.peerStepSound, mat, metal)
+                            if okS then tmpl, gain, isCustom = a, b, c end
+                        end
+                        local id
+                        if not tmpl then -- (no sound set in this copy of the script: the plain built-in ones)
+                            gain = 2.5
+                            if metal then id = "rbxassetid://129600471584011"
+                            elseif mat == Enum.Material.Sand or mat == Enum.Material.Sandstone or mat == Enum.Material.Snow or mat == Enum.Material.Salt then id = "rbxassetid://109565823661998"
+                            elseif mat == Enum.Material.Wood or mat == Enum.Material.WoodPlanks then id = "rbxassetid://81349271394932"
+                            else id = "rbxassetid://80156166111333"; gain = 1 end
+                        end
+                        local sound = tmpl and tmpl:Clone() or Instance.new("Sound")
+                        if id then sound.SoundId = id end
+                        sound.Name = "M64PeerSound_step"
+                        sound.Volume = 0.32 * (gain or 1)
+                        sound.RollOffMinDistance = 7
+                        sound.RollOffMaxDistance = 150
+                        sound.RollOffMode = Enum.RollOffMode.Inverse
+                        sound.PlaybackSpeed = isCustom and math.random(95, 106) / 100 or math.random(86, 100) / 100
+                        sound.Parent = root
+                        sound:Play()
+                        Debris:AddItem(sound, 5)
+                        return
+                    end
+                end
                 local soundId, playbackSpeed = _M.soundAsset(_M.smgPick(name))
                 if not soundId then return end
                 local sound = Instance.new("Sound")
@@ -12295,28 +12397,34 @@ local function main(character, mode)
                     local humState = humanoid:GetState()
                     local inAir = humanoid.FloorMaterial == Enum.Material.Air or humState == Enum.HumanoidStateType.Freefall
                     local name, speed
+                    local fromPose = false
+                    -- walking / running exactly like the owner's own Mario: same speed limits for tiptoe / slow walk / walk / run, same animation speed formula
+                    local function liveMove()
+                        if hs <= 2 then return "idle", 1 end
+                        local nm = hs < CFG.TipToeBelow and "tiptoe" or hs < CFG.SlowWalkBelow and "slow_walk" or hs < CFG.RunAnimAbove and "walking" or "running"
+                        return nm, sm64Rate(hs)
+                    end
                     if pose and pose.anim and age<2 then
                         name = pose.anim
                         speed = math.clamp(pose.speed or 1, 0.1, 5)
+                        fromPose = true
                         -- the pose message arrives a little late: for plain idle / walk / run use the live speed, so he starts and stops with his body
-                        if (name == "idle" or name == "walking" or name == "running") and humanoid.Health > 0 then
+                        if (name == "idle" or name == "walking" or name == "running" or name == "slow_walk" or name == "tiptoe") and humanoid.Health > 0 then
+                            fromPose = false
                             if inAir then
                                 name = v.Y > 3 and "single_jump" or "general_fall"
                                 speed = 1
                             else
-                                local live = hs > 17 and "running" or hs > 2 and "walking" or "idle"
-                                if live ~= name then
-                                    name = live
-                                    speed = math.clamp(hs / 18, 0.7, 1.8)
-                                end
+                                local live, lspeed = liveMove()
+                                name, speed = live, lspeed -- (the live speed also keeps his legs in step while he speeds up / slows down)
                             end
                         end
                     else
                         if humanoid.Health <= 0 then name = "dying"
                         elseif humState == Enum.HumanoidStateType.Swimming then name = hs>2 and "swim" or "swim_idle"
                         elseif inAir then name = v.Y>3 and "single_jump" or "general_fall"
-                        else name = hs>17 and "running" or hs>2 and "walking" or "idle" end
-                        speed = math.clamp(hs/18, 0.7, 1.8)
+                        else name, speed = liveMove() end
+                        if inAir or humanoid.Health <= 0 or humState == Enum.HumanoidStateType.Swimming then speed = 1 end
                     end
                     if os.clock()<hurtUntil and humanoid.Health>0 then
                         name = "hurt_front"
@@ -12336,6 +12444,9 @@ local function main(character, mode)
                         end
                         lastAnim = name
                         play(name, speed, 0.08)
+                        if fromPose and not _M.LOOPED[name] and age > 0.02 and age < 2 and curName == name then
+                            curTime = math.min(age, 0.3) * speed -- skip the part he already did on the other screen
+                        end
                         if name == "ground_pound_landing" and shared.M64GroundPoundSound and shared.M64GroundPoundSound ~= "" then
                             local impact = Instance.new("Sound")
                             impact.Name = "M64PeerGroundPoundImpact"
@@ -13295,7 +13406,7 @@ do
     local function publishPose()
         if not Net.snapshot or Net.localCharacter ~= localPlayer.Character or not Net.animLoaded then return end
         if os.clock()<nextPose then return end
-        nextPose = os.clock()+0.08 -- how often the pose (what Mario is doing) is sent
+        nextPose = os.clock()+0.05 -- how often the pose (what Mario is doing) is sent
         local ok, s = pcall(Net.snapshot)
         if not ok or not s then return end
         local anim = s.anim or "idle"
