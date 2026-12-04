@@ -1,4 +1,4 @@
-shared.M64Build = "20261204-27" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261204-30" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -4377,7 +4377,7 @@ local function main(character, mode)
        -- camera is a set distance behind, then it follows), swings round behind him when he runs, stays low while he jumps (it only follows his
        -- height when he leaves its window or lands), and backs away when he runs at it. Arrow keys / right mouse / right stick turn it (C buttons).
         local okSC, errSC = pcall(function()
-            local SC = { on = false, pos = nil, out = nil, fxz = nil, fy = nil, hy = nil, pitch = math.rad(13), dist = nil, rmb = false,
+            local SC = { on = false, pos = nil, out = nil, fxz = nil, fy = nil, hy = nil, pitch = math.rad(5), dist = nil, rmb = false,
                          touches = {}, conns = {}, prevFov = nil }
             local rayP = RaycastParams.new()
             rayP.FilterType = Enum.RaycastFilterType.Exclude
@@ -4407,7 +4407,7 @@ local function main(character, mode)
                     local yi = (UIS:IsKeyDown(Enum.KeyCode.Left) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.Right) and 1 or 0)
                     local zi = (UIS:IsKeyDown(Enum.KeyCode.Down) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.Up) and 1 or 0)
                     if yi ~= 0 then turn(yi * 1.7 * dt) end
-                    if zi ~= 0 then SC.dist = math.clamp(SC.dist * (1 + zi * 0.9 * dt), h * 2, h * 14) end
+                    if zi ~= 0 then SC.dist = math.clamp(SC.dist * (1 + zi * 0.9 * dt), h * 0.7, h * 14) end
                 end
                 pcall(function()
                     for _, st in ipairs(UIS:GetGamepadState(Enum.UserInputType.Gamepad1)) do
@@ -4420,17 +4420,27 @@ local function main(character, mode)
                 -- the point he is looked at: follows sideways at once, but his HEIGHT only when he lands or leaves the camera's window
                 local mp = root.Position
                 local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
+                local swim = humanoid:GetState() == Enum.HumanoidStateType.Swimming -- in the water the camera follows him like on the ground
                 local tgt
-                if grounded then tgt = mp.Y
+                if grounded or swim then tgt = mp.Y
                 elseif mp.Y > SC.fy + h * 2.2 then tgt = mp.Y - h * 2.2
                 elseif mp.Y < SC.fy - h * 1.6 then tgt = mp.Y + h * 1.6
                 else tgt = SC.fy end
-                SC.fy += (tgt - SC.fy) * (1 - math.exp(-dt * (grounded and 4.5 or 9)))
+                SC.fy += (tgt - SC.fy) * (1 - math.exp(-dt * ((grounded or swim) and 4.5 or 9)))
                 SC.fxz = SC.fxz:Lerp(Vector3.new(mp.X, 0, mp.Z), 1 - math.exp(-dt * 10))
                 local f = focusOf()
+                -- the angle: on land as set (C buttons / stick); swimming it looks down at him more, and steeper the more he dives (like SM64's water camera)
+                local vel0 = root.AssemblyLinearVelocity
+                local wantPitch = SC.pitch
+                if swim then
+                    local dive = math.clamp(-vel0.Y / 16, -0.4, 1) -- 1 = diving fast, negative = rising
+                    wantPitch = math.max(SC.pitch, math.rad(20) + dive * math.rad(26))
+                end
+                SC.pe = SC.pe or SC.pitch
+                SC.pe += (wantPitch - SC.pe) * (1 - math.exp(-dt * 2.5))
                 -- trailing: the camera only moves when Mario gets too far (follows) or too close (backs away)
                 local D = SC.dist
-                local Dh = D * math.cos(SC.pitch)
+                local Dh = D * math.cos(SC.pe)
                 local off = SC.pos - f
                 local flat = Vector3.new(off.X, 0, off.Z)
                 local hd = flat.Magnitude
@@ -4441,19 +4451,19 @@ local function main(character, mode)
                 -- running swings the camera round behind him (not when he runs straight at it: then it just backs away)
                 local v = root.AssemblyLinearVelocity
                 local fv = Vector3.new(v.X, 0, v.Z)
-                if grounded and fv.Magnitude > 8 then
+                if (grounded and fv.Magnitude > 8) or (swim and fv.Magnitude > 3) then
                     local behind = -fv.Unit
                     local ca = math.atan2(dirH.X, dirH.Z)
                     local ba = math.atan2(behind.X, behind.Z)
                     local d = (ba - ca + math.pi) % (2 * math.pi) - math.pi
                     if math.abs(d) < math.rad(125) then
-                        local rate = math.clamp(fv.Magnitude / (CFG.RunMax or 30), 0, 1.2) * 1.1
+                        local rate = math.clamp(fv.Magnitude / (swim and 16 or (CFG.RunMax or 30)), 0, 1.2) * 1.1
                         local step2 = math.clamp(d, -rate * dt, rate * dt)
                         local c, s2 = math.cos(step2), math.sin(step2)
                         dirH = Vector3.new(dirH.X * c + dirH.Z * s2, 0, -dirH.X * s2 + dirH.Z * c)
                     end
                 end
-                local wantH = math.sin(SC.pitch) * D
+                local wantH = math.sin(SC.pe) * D
                 SC.hy = SC.hy and (SC.hy + (wantH - SC.hy) * (1 - math.exp(-dt * 3))) or wantH
                 SC.pos = f + dirH * hd + Vector3.new(0, SC.hy, 0)
                 -- walls: if something is between Mario and the camera, the camera comes closer
@@ -4467,7 +4477,7 @@ local function main(character, mode)
                 end
                 SC.out = SC.out and SC.out:Lerp(want, 1 - math.exp(-dt * (blocked and 20 or 7))) or want
                 cam.CFrame = CFrame.lookAt(SC.out, f)
-                cam.FieldOfView = 50
+                cam.FieldOfView = 45 -- the field of view of the real game
             end
             local function setOn(v)
                 if v == SC.on then return end
@@ -4479,7 +4489,7 @@ local function main(character, mode)
                     local mp = root.Position
                     SC.fxz = Vector3.new(mp.X, 0, mp.Z)
                     SC.fy = mp.Y
-                    SC.dist = SC.dist or (MH() * 5.2)
+                    SC.dist = SC.dist or (MH() * (shared.M64CamDist or 1.4)) -- the close view right behind his head (shared.M64CamDist = 5.2 gives the old far distance)
                     local f = focusOf()
                     local dirH = Vector3.new(0, 0, 1)
                     if cam then
@@ -4546,7 +4556,7 @@ local function main(character, mode)
                         SC.pitch = math.clamp(SC.pitch + input.Delta.Y * 0.004, -0.15, 1.2)
                     end
                 elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gpe then
-                    SC.dist = math.clamp((SC.dist or MH() * 5.2) * (1 - input.Position.Z * 0.1), MH() * 2, MH() * 14)
+                    SC.dist = math.clamp((SC.dist or MH() * (shared.M64CamDist or 1.4)) * (1 - input.Position.Z * 0.1), MH() * 0.7, MH() * 14)
                 end
             end)
             local function destroy()
