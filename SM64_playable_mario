@@ -1,4 +1,4 @@
-shared.M64Build = "20261204-25" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261204-27" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -4285,6 +4285,7 @@ local function main(character, mode)
                 FC.on = v
                 shared.M64FreeCam = v
                 local c = workspace.CurrentCamera
+                if v and shared.M64Sm64Cam == true and shared.M64Sm64CamToggle then pcall(shared.M64Sm64CamToggle) end
                 if v then
                     FC.focus = target()
                     if c then
@@ -4371,6 +4372,196 @@ local function main(character, mode)
             if shared.M64FreeCam == true then setOn(true) end
         end)
         if not okFC then warn("[Mario64] free camera failed: " .. tostring(errFC)) end
+    end
+    do -- SM64 CAMERA (menu > "SM64 Camera"): the camera of the real game. It does not stick to Mario: it TRAILS him (he can run away until the
+       -- camera is a set distance behind, then it follows), swings round behind him when he runs, stays low while he jumps (it only follows his
+       -- height when he leaves its window or lands), and backs away when he runs at it. Arrow keys / right mouse / right stick turn it (C buttons).
+        local okSC, errSC = pcall(function()
+            local SC = { on = false, pos = nil, out = nil, fxz = nil, fy = nil, hy = nil, pitch = math.rad(13), dist = nil, rmb = false,
+                         touches = {}, conns = {}, prevFov = nil }
+            local rayP = RaycastParams.new()
+            rayP.FilterType = Enum.RaycastFilterType.Exclude
+            local function MH() return CFG.ModelHeight or 5 end
+            local function unbind() pcall(function() RunService:UnbindFromRenderStep("M64Sm64Cam") end) end
+            local function focusOf()
+                return Vector3.new(SC.fxz.X, SC.fy + MH() * 0.7, SC.fxz.Z)
+            end
+            local function turn(a) -- swing the camera round Mario
+                if not SC.pos or not SC.fxz then return end
+                local f = focusOf()
+                local off = SC.pos - f
+                local c, s2 = math.cos(a), math.sin(a)
+                SC.pos = f + Vector3.new(off.X * c + off.Z * s2, off.Y, -off.X * s2 + off.Z * c)
+            end
+            local function step(dt)
+                if not SC.on then return end
+                if not character.Parent or not root.Parent then return end
+                if humanoid.Health <= 0 or _M.lookOn or shared.M64FreeCam == true then return end
+                local cam = workspace.CurrentCamera
+                if not cam then return end
+                if cam.CameraType ~= Enum.CameraType.Scriptable then cam.CameraType = Enum.CameraType.Scriptable end
+                dt = math.min(dt, 0.1)
+                local h = MH()
+                -- C buttons: arrows turn / zoom, right stick turns
+                if not UIS:GetFocusedTextBox() then
+                    local yi = (UIS:IsKeyDown(Enum.KeyCode.Left) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.Right) and 1 or 0)
+                    local zi = (UIS:IsKeyDown(Enum.KeyCode.Down) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.Up) and 1 or 0)
+                    if yi ~= 0 then turn(yi * 1.7 * dt) end
+                    if zi ~= 0 then SC.dist = math.clamp(SC.dist * (1 + zi * 0.9 * dt), h * 2, h * 14) end
+                end
+                pcall(function()
+                    for _, st in ipairs(UIS:GetGamepadState(Enum.UserInputType.Gamepad1)) do
+                        if st.KeyCode == Enum.KeyCode.Thumbstick2 and st.Position.Magnitude > 0.2 then
+                            turn(-st.Position.X * 2.0 * dt)
+                            SC.pitch = math.clamp(SC.pitch - st.Position.Y * 1.0 * dt, -0.15, 1.2)
+                        end
+                    end
+                end)
+                -- the point he is looked at: follows sideways at once, but his HEIGHT only when he lands or leaves the camera's window
+                local mp = root.Position
+                local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
+                local tgt
+                if grounded then tgt = mp.Y
+                elseif mp.Y > SC.fy + h * 2.2 then tgt = mp.Y - h * 2.2
+                elseif mp.Y < SC.fy - h * 1.6 then tgt = mp.Y + h * 1.6
+                else tgt = SC.fy end
+                SC.fy += (tgt - SC.fy) * (1 - math.exp(-dt * (grounded and 4.5 or 9)))
+                SC.fxz = SC.fxz:Lerp(Vector3.new(mp.X, 0, mp.Z), 1 - math.exp(-dt * 10))
+                local f = focusOf()
+                -- trailing: the camera only moves when Mario gets too far (follows) or too close (backs away)
+                local D = SC.dist
+                local Dh = D * math.cos(SC.pitch)
+                local off = SC.pos - f
+                local flat = Vector3.new(off.X, 0, off.Z)
+                local hd = flat.Magnitude
+                local dirH = hd > 0.01 and flat.Unit or (-cam.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit
+                local far, near = Dh, Dh * 0.72
+                if hd > far then hd += (far - hd) * (1 - math.exp(-dt * 5))
+                elseif hd < near then hd += (near - hd) * (1 - math.exp(-dt * 3.5)) end
+                -- running swings the camera round behind him (not when he runs straight at it: then it just backs away)
+                local v = root.AssemblyLinearVelocity
+                local fv = Vector3.new(v.X, 0, v.Z)
+                if grounded and fv.Magnitude > 8 then
+                    local behind = -fv.Unit
+                    local ca = math.atan2(dirH.X, dirH.Z)
+                    local ba = math.atan2(behind.X, behind.Z)
+                    local d = (ba - ca + math.pi) % (2 * math.pi) - math.pi
+                    if math.abs(d) < math.rad(125) then
+                        local rate = math.clamp(fv.Magnitude / (CFG.RunMax or 30), 0, 1.2) * 1.1
+                        local step2 = math.clamp(d, -rate * dt, rate * dt)
+                        local c, s2 = math.cos(step2), math.sin(step2)
+                        dirH = Vector3.new(dirH.X * c + dirH.Z * s2, 0, -dirH.X * s2 + dirH.Z * c)
+                    end
+                end
+                local wantH = math.sin(SC.pitch) * D
+                SC.hy = SC.hy and (SC.hy + (wantH - SC.hy) * (1 - math.exp(-dt * 3))) or wantH
+                SC.pos = f + dirH * hd + Vector3.new(0, SC.hy, 0)
+                -- walls: if something is between Mario and the camera, the camera comes closer
+                rayP.FilterDescendantsInstances = { character }
+                local want = SC.pos
+                local hit = workspace:Raycast(f, want - f, rayP)
+                local blocked = false
+                if hit then
+                    blocked = true
+                    want = hit.Position + (f - hit.Position).Unit * math.min(1.2, h * 0.3)
+                end
+                SC.out = SC.out and SC.out:Lerp(want, 1 - math.exp(-dt * (blocked and 20 or 7))) or want
+                cam.CFrame = CFrame.lookAt(SC.out, f)
+                cam.FieldOfView = 50
+            end
+            local function setOn(v)
+                if v == SC.on then return end
+                SC.on = v
+                shared.M64Sm64Cam = v
+                local cam = workspace.CurrentCamera
+                if v then
+                    if shared.M64FreeCam == true and shared.M64FreeCamToggle then pcall(shared.M64FreeCamToggle) end
+                    local mp = root.Position
+                    SC.fxz = Vector3.new(mp.X, 0, mp.Z)
+                    SC.fy = mp.Y
+                    SC.dist = SC.dist or (MH() * 5.2)
+                    local f = focusOf()
+                    local dirH = Vector3.new(0, 0, 1)
+                    if cam then
+                        local lv = -cam.CFrame.LookVector
+                        local fl = Vector3.new(lv.X, 0, lv.Z)
+                        if fl.Magnitude > 0.05 then dirH = fl.Unit end
+                        SC.prevFov = cam.FieldOfView
+                    end
+                    SC.hy = math.sin(SC.pitch) * SC.dist
+                    SC.pos = f + dirH * (SC.dist * math.cos(SC.pitch)) + Vector3.new(0, SC.hy, 0)
+                    SC.out = cam and cam.CFrame.Position or SC.pos
+                    unbind()
+                    RunService:BindToRenderStep("M64Sm64Cam", Enum.RenderPriority.Camera.Value + 1, step)
+                else
+                    unbind()
+                    SC.rmb = false
+                    if cam then
+                        cam.CameraType = Enum.CameraType.Custom
+                        cam.CameraSubject = humanoid
+                        if SC.prevFov then cam.FieldOfView = SC.prevFov end
+                    end
+                    pcall(function() UIS.MouseBehavior = character:GetAttribute("M64ShiftLock") and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default end)
+                end
+            end
+            shared.M64Sm64CamToggle = function() setOn(not SC.on) end
+            local function con(sig, fn) SC.conns[#SC.conns + 1] = sig:Connect(fn) end
+            local GuiService = game:GetService("GuiService")
+            local function inPad(pos)
+                local c = workspace.CurrentCamera
+                if not c then return false end
+                local vs = c.ViewportSize
+                return pos.X < vs.X * 0.36 and pos.Y > vs.Y * 0.38
+            end
+            con(UIS.InputBegan, function(input, gpe)
+                if not SC.on then return end
+                if input.UserInputType == Enum.UserInputType.Touch then
+                    if not inPad(input.Position) and not _M.menuBlock and not GuiService.MenuIsOpen then SC.touches[input] = true end
+                    return
+                end
+                if gpe then return end
+                if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                    SC.rmb = true
+                    pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition end)
+                end
+            end)
+            con(UIS.InputEnded, function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton2 then
+                    SC.rmb = false
+                    if SC.on then pcall(function() UIS.MouseBehavior = character:GetAttribute("M64ShiftLock") and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default end) end
+                elseif input.UserInputType == Enum.UserInputType.Touch then
+                    SC.touches[input] = nil
+                end
+            end)
+            con(UIS.InputChanged, function(input, gpe)
+                if not SC.on then return end
+                if input.UserInputType == Enum.UserInputType.MouseMovement then
+                    if SC.rmb or character:GetAttribute("M64ShiftLock") then
+                        turn(-input.Delta.X * 0.005)
+                        SC.pitch = math.clamp(SC.pitch + input.Delta.Y * 0.004, -0.15, 1.2)
+                    end
+                elseif input.UserInputType == Enum.UserInputType.Touch then
+                    if SC.touches[input] then
+                        turn(-input.Delta.X * 0.006)
+                        SC.pitch = math.clamp(SC.pitch + input.Delta.Y * 0.004, -0.15, 1.2)
+                    end
+                elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gpe then
+                    SC.dist = math.clamp((SC.dist or MH() * 5.2) * (1 - input.Position.Z * 0.1), MH() * 2, MH() * 14)
+                end
+            end)
+            local function destroy()
+                unbind()
+                SC.on = false
+                for _, cn in ipairs(SC.conns) do pcall(function() cn:Disconnect() end) end
+                table.clear(SC.conns)
+                if shared.M64Sm64CamToggle then shared.M64Sm64CamToggle = nil end
+            end
+            con(character.AncestryChanged, function(_, parent) if parent == nil then destroy() end end)
+            local prevKill = PK.fxKill
+            PK.fxKill = function() if prevKill then pcall(prevKill) end destroy() end
+            if shared.M64Sm64Cam == true then setOn(true) end
+        end)
+        if not okSC then warn("[Mario64] SM64 camera failed: " .. tostring(errSC)) end
     end
     local function getMove()
         local ts = _M.touchStick
@@ -4984,8 +5175,16 @@ local function main(character, mode)
             landAnim, landLock, landFriction = "crouch_from_fast_longjump", 0.55, 30
             fVel = fVel * 0.75
             if ljBack then
-                if stateTime < 0.25 then bljStuck = true end -- landed almost at once (low ceiling / stairs): keep building speed
-                fVel = 0
+                local bljA = (shared.M64Opts or {}).bljAnywhere == true
+                if stateTime < 0.25 or bljA then bljStuck = true end -- landed almost at once (low ceiling / stairs) or BLJ anywhere: keep building speed
+                if bljA then
+                    fVel = bljSpeed -- BLJ anywhere: the speed is NOT lost, he keeps going backwards (jump again to build more)
+                    moveYaw = ljFace + PI
+                    landFriction = 0
+                    _M.bljCarry = bljSpeed
+                else
+                    fVel = 0
+                end
             end
         elseif from == "LavaBoost" then
             landAnim, landLock, landFreeze = "lava_land", 0.55, true
@@ -5666,8 +5865,8 @@ local function main(character, mode)
                         play(AIR_ANIM.LongJump, 1, 0.15)
                     end
                     faceYaw = ljFace
-                    if ljBack and workspace:Raycast(root.Position, Vector3.new(0, CFG.ModelHeight * CFG.BLJCeil, 0), rayParams) then
-                        bljStuck = true -- head under a low ceiling: short hops, speed keeps stacking
+                    if ljBack and ((shared.M64Opts or {}).bljAnywhere == true or workspace:Raycast(root.Position, Vector3.new(0, CFG.ModelHeight * CFG.BLJCeil, 0), rayParams)) then
+                        bljStuck = true -- head under a low ceiling (or the BLJ ANYWHERE cheat): short hops, speed keeps stacking
                     end
                 end
                 if sm64Gravity() then
@@ -5872,6 +6071,15 @@ local function main(character, mode)
                     local crouching = held.crouch
                     local maxSpeed = crouching and CFG.CrawlMax or (held.walk and CFG.WalkMax or CFG.RunMax)
                     local friction = crouching and 40 or CFG.Friction
+                    if (_M.bljCarry or 0) > 0 then -- BLJ anywhere: keep the stacked speed, it only fades slowly
+                        if (shared.M64Opts or {}).bljAnywhere == true and fVel > CFG.RunMax * 1.05 then
+                            maxSpeed = math.max(maxSpeed, fVel)
+                            friction = math.max(3, fVel * 0.12)
+                            _M.bljCarry = fVel
+                        else
+                            _M.bljCarry = 0
+                        end
+                    end
                     local skid = locomote(dt, mag, wantYaw, maxSpeed, friction)
                     if skid then
                         setState("Skid")
@@ -8330,6 +8538,7 @@ local function main(character, mode)
             _M.reapplyMetal = function() if FXS.metal then applyMetal(true) end end
             local function setMetal(on, silent)
                 FXS.metal = on and true or false
+                pcall(function() _M.metalSkyTest(FXS.metal) end) -- the metal sky is ALWAYS on while the Metal Cap is on (it goes away with the cap)
                 if not silent then sfx("cap") end
                 if not PK.netpeer then player:SetAttribute("M64Metal", FXS.metal) end
                 applyMetal(FXS.metal)
@@ -8889,7 +9098,7 @@ local function main(character, mode)
                 { "Wing Cap (X)", function() return FXS.wing end, function() setWing(not FXS.wing) end },
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror ~= false end, function() shared.M64MetalMirror = not (shared.M64MetalMirror ~= false); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (shared.M64MetalMirror ~= false) and "Metal Mario:  FULL MIRROR  (no texture, Reflectance 1, default)" or "Metal Mario:  ORIGINAL TEXTURE  (the SM64 metal picture)" end },
-                { "  Metal Sky Test", function() return _M.mskyOn == true end, function() _M.metalSkyTest(not (_M.mskyOn == true)); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (_M.mskyOn == true) and "Metal Sky Test:  ON  (the metal picture is the skybox: turn the Metal Cap on and look for it in Mario)" or "Metal Sky Test:  OFF" end },
+                { "BLJ anywhere cheat", function() return opts.bljAnywhere == true end, function() opts.bljAnywhere = not (opts.bljAnywhere == true); _M.bljCarry = 0 end, nil, function() return (opts.bljAnywhere == true) and "BLJ anywhere cheat ON:  backwards long jumps stack speed on any floor (run, Z + A, then hold BACK + A again and again)" or "BLJ anywhere cheat OFF" end },
                 { "UPDATE SCRIPT", function() return false end, function() shared.M64Update() end, nil, function() return "UPDATE SCRIPT" .. (shared.M64UpdStatus and ("  -  " .. shared.M64UpdStatus) or "") end, { on = Color3.fromRGB(60, 130, 240), off = Color3.fromRGB(45, 75, 140) } },
                 { "3-Point Filter (SM64)", function() return CFG.SM64Filter end, function() CFG.SM64Filter = not CFG.SM64Filter; if _M.retexture then _M.retexture() end end },
                 { "Mario Voice", function() return opts.voice end, function() opts.voice = not opts.voice end },
@@ -8902,6 +9111,7 @@ local function main(character, mode)
                 { "Size", function() return CFG.Tog ~= nil and CFG.Tog.size() end, function() if CFG.Tog then CFG.Tog.sizeTap() end end, nil, function() return (CFG.Tog ~= nil and CFG.Tog.size()) and "Size:  accurate" or "Size:  normal" end },
                 { "Shift lock", function() return CFG.Tog ~= nil and CFG.Tog.shift() end, function() if CFG.Tog then CFG.Tog.shiftTap() end end, nil, function() return (CFG.Tog ~= nil and CFG.Tog.shift()) and "Shift lock:  ON" or "Shift lock:  off" end },
                 { "Free camera", function() return shared.M64FreeCam == true end, function() if shared.M64FreeCamToggle then shared.M64FreeCamToggle() end end, nil, function() return shared.M64FreeCam == true and "Free camera:  ON  (V)" or "Free camera:  off  (V)" end },
+                { "SM64 Camera", function() return shared.M64Sm64Cam == true end, function() if shared.M64Sm64CamToggle then shared.M64Sm64CamToggle() end end, nil, function() return shared.M64Sm64Cam == true and "SM64 Camera:  ON  (arrows / right mouse / stick turn it, wheel zooms)" or "SM64 Camera:  off  (the camera of the real game)" end },
                 { "Mini screens", function() return shared.M64PiPOff ~= true end, function() if shared.M64PiPToggle then shared.M64PiPToggle() end end, nil, function() return shared.M64PiPOff ~= true and "Mini screens:  ON" or "Mini screens:  off" end },
             }
             M64UI.selfItem = ITEMS[1]
@@ -9345,11 +9555,11 @@ local function main(character, mode)
                         ["Roblox General"] = { "Others See My Animations (R15)", "Unfreeze Mario (Anti-Lock)", "Same Jump Gravity (every game)",
                             "Auto Ragdoll With The Game", "Camera Follows Mario", "B = Game Attack Button", "Game UI Over Controls",
                             "Touch Style (New / Old)", "Nintendo Pad Layout", "B Uses Held Item", "Mute Roblox Footsteps", "Shift lock",
-                            "Free camera", "Mini screens", "Dev Screen", "UPDATE SCRIPT", "Credits", "Room Echo: Whole Game Audio",
+                            "Free camera", "SM64 Camera", "Mini screens", "Dev Screen", "UPDATE SCRIPT", "Credits", "Room Echo: Whole Game Audio",
                             "N64 Controller Display" },
                         Other = { "SM64 HUD (lives, coins, stars)", "Power Meter", "Skull Death Wipe", "SM64 Light", "Light Follows Cam", "2D Skybox",
                             "Side Bars", "SM64 Textures (test)", "Lakitu Cam" },
-                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "Glitch", "Ragdoll (tap, or type /ragdoll)" },
+                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "Glitch", "Ragdoll (tap, or type /ragdoll)" },
                     }) do
                     for _, n in ipairs(names) do CAT_MAP[n] = cat end
                 end
