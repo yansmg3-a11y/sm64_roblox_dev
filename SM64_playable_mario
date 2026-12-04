@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-17" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-18" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -8170,7 +8170,7 @@ local function main(character, mode)
                                     end
                                 end
                                 d.Color = Color3.new(1, 1, 1)
-                                d.Material = Enum.Material.Metal
+                                d.Material = Enum.Material.Plastic -- same as the reference sphere: Plastic + Reflectance 1
                                 d.Reflectance = 1
                             else
                             local ref = d:IsA("MeshPart") and CFG.MeshRef[d] or nil
@@ -8305,7 +8305,11 @@ local function main(character, mode)
                 pcall(function() if Lighting_[k] ~= v then Lighting_[k] = v end end)
             end
             local function applyLightProps()
-                for k, v in pairs(LIGHT) do setLightProp(k, v) end
+                for k, v in pairs(LIGHT) do
+                    -- the game's light switches reflections off (EnvironmentSpecularScale 0): while Metal Mario is on, keep them FULL so the mirror works with the light too
+                    if k == "EnvironmentSpecularScale" and FXS.metal then v = 1 end
+                    setLightProp(k, v)
+                end
             end
             local function hideSun()
                 local hasSky = false
