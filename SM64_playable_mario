@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-16" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261203-17" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -8157,6 +8157,22 @@ local function main(character, mode)
                             end
                             _M.SAStore = _M.SAStore or {}
                             if saFace then _M.SAStore[d] = saFace; saFace.Parent = nil end
+                            if shared.M64MetalMirror ~= false then
+                                -- PURE MIRROR (default): no picture, no texture, no surface layer at all = exactly like a plain part with Reflectance 1
+                                applyMirror(d, false)
+                                if d:IsA("MeshPart") then
+                                    pcall(function() d.TextureID = "" end)
+                                    pcall(function() d.TextureContent = Content.none end)
+                                    local ref0 = CFG.MeshRef[d]
+                                    if ref0 and ref0.metal then
+                                        ref0.metal = false
+                                        for _, e in ipairs(ref0.faces) do pcall(function() ref0.em:SetFaceUVs(e[1], e[2]) end) end
+                                    end
+                                end
+                                d.Color = Color3.new(1, 1, 1)
+                                d.Material = Enum.Material.Metal
+                                d.Reflectance = 1
+                            else
                             local ref = d:IsA("MeshPart") and CFG.MeshRef[d] or nil
                             local metalImg = ref and EMB64.getImg("metal") or nil
                             if metalImg then
@@ -8183,7 +8199,8 @@ local function main(character, mode)
                             end
                             d.Material = Enum.Material.Metal
                             d.Reflectance = 1 -- full shine
-                            applyMirror(d, true) -- real skybox reflection instead of the picture (shine stays 1)
+                            applyMirror(d, true) -- (only used when the mirror look is on; the pure mirror above does not come here)
+                            end
                         else
                             applyMirror(d, false)
                             if _M.SAStore and _M.SAStore[d] then _M.SAStore[d].Parent = d; _M.SAStore[d] = nil end
@@ -8813,7 +8830,7 @@ local function main(character, mode)
                 { "Stairs Assist", function() return opts.stairs ~= false end, function() opts.stairs = not (opts.stairs ~= false) end, nil, function() return (opts.stairs ~= false) and "Low steps are climbed by walking and stairs never make him slide" or "Stairs Assist off: steps and slopes work like before" end },
                 { "Wing Cap (X)", function() return FXS.wing end, function() setWing(not FXS.wing) end },
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
-                { "  Metal: Reflecting look", function() return shared.M64MetalMirror ~= false end, function() shared.M64MetalMirror = not (shared.M64MetalMirror ~= false); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (shared.M64MetalMirror ~= false) and "Metal Mario:  REFLECTING  (real sky reflections, default)" or "Metal Mario:  ORIGINAL TEXTURE  (the SM64 metal picture)" end },
+                { "  Metal: Reflecting look", function() return shared.M64MetalMirror ~= false end, function() shared.M64MetalMirror = not (shared.M64MetalMirror ~= false); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (shared.M64MetalMirror ~= false) and "Metal Mario:  FULL MIRROR  (no texture, Reflectance 1, default)" or "Metal Mario:  ORIGINAL TEXTURE  (the SM64 metal picture)" end },
                 { "  Metal Sky Test", function() return _M.mskyOn == true end, function() _M.metalSkyTest(not (_M.mskyOn == true)); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (_M.mskyOn == true) and "Metal Sky Test:  ON  (the metal picture is the skybox: turn the Metal Cap on and look for it in Mario)" or "Metal Sky Test:  OFF" end },
                 { "UPDATE SCRIPT", function() return false end, function() shared.M64Update() end, nil, function() return "UPDATE SCRIPT" .. (shared.M64UpdStatus and ("  -  " .. shared.M64UpdStatus) or "") end, { on = Color3.fromRGB(60, 130, 240), off = Color3.fromRGB(45, 75, 140) } },
                 { "3-Point Filter (SM64)", function() return CFG.SM64Filter end, function() CFG.SM64Filter = not CFG.SM64Filter; if _M.retexture then _M.retexture() end end },
