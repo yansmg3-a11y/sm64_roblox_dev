@@ -1,4 +1,4 @@
-shared.M64Build = "20261203-24" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261204-25" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -3771,57 +3771,19 @@ local function main(character, mode)
             end, false, 3000, Enum.KeyCode.ButtonB, Enum.KeyCode.ButtonX, Enum.KeyCode.ButtonY, Enum.KeyCode.ButtonR1)
         end)
     end
-    -- ROBLOX'S OWN EMOTES WHEEL (CoreGui): on a controller it kept opening when attacking, because the CoreScripts bind those buttons
-    -- above our block. So while the controller is the active input, the wheel is switched off (official switches + hidden / removed
-    -- in CoreGui), and it comes back by itself when you go back to keyboard / touch.
+    -- ROBLOX'S OWN EMOTES WHEEL: switched off while the script runs (it kept opening on the controller attack buttons).
+    -- It is put back when the script stops.
     do
         local SG = game:GetService("StarterGui")
-        local CG = game:GetService("CoreGui")
-        local off = false
-        local function isPadInput()
-            local okT, t = pcall(function() return UIS:GetLastInputType() end)
-            return okT and t ~= nil and string.sub(t.Name, 1, 7) == "Gamepad"
-        end
-        local function hideWheel()
-            pcall(function() SG:SetCore("EmotesMenuOpen", false) end) -- closes it if it is open
-            pcall(function() SG:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, false) end) -- and cannot be opened
-            pcall(function()
-                local rg = CG:FindFirstChild("RobloxGui")
-                if not rg then return end
-                for _, ch in ipairs(rg:GetChildren()) do
-                    if string.find(string.lower(ch.Name), "emote", 1, true) then
-                        if ch:IsA("LayerCollector") then ch.Enabled = false
-                        elseif ch:IsA("GuiObject") then ch.Visible = false end
-                    end
-                end
-            end)
-        end
-        local function showWheel()
+        shared.M64EmoteWheelRestore = function()
             pcall(function() SG:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, true) end)
-            pcall(function()
-                local rg = CG:FindFirstChild("RobloxGui")
-                if not rg then return end
-                for _, ch in ipairs(rg:GetChildren()) do
-                    if string.find(string.lower(ch.Name), "emote", 1, true) then
-                        if ch:IsA("LayerCollector") then ch.Enabled = true
-                        elseif ch:IsA("GuiObject") then ch.Visible = true end
-                    end
-                end
-            end)
         end
-        shared.M64EmoteWheelRestore = showWheel
         task.spawn(function()
             while not PK.killed do
-                if isPadInput() and not _M.menuBlock then
-                    off = true
-                    hideWheel()
-                elseif off then
-                    off = false
-                    showWheel()
-                end
-                task.wait(0.1)
+                pcall(function() SG:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, false) end)
+                task.wait(1) -- (said again now and then, in case Roblox switches it back on)
             end
-            if off then showWheel() end
+            pcall(function() SG:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, true) end)
         end)
     end
     -- CONTROLLER ON A PHONE / TABLET: the SM64 touch buttons hide while you play with the controller and come back when you touch the screen
