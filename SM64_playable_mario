@@ -1,4 +1,4 @@
-shared.M64Build = "20261205-30" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261205-32" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -5115,6 +5115,7 @@ local function main(character, mode)
         CFG.LavaFire = f
         task.delay(3, function() if f.Parent then f:Destroy() end end)
     end
+    _M.bljMult = function() return math.clamp((shared.M64Opts or {}).bljMult or 1, 0.1, 1) end -- BLJ speed setting (menu: "BLJ speed")
     _M.bljHoldOk = function() -- BLJ cheat: just HOLD jump (no Z needed) and the backwards long jumps keep coming, as fast as you land
         return (shared.M64Opts or {}).bljAnywhere == true and jumpHeld() and os.clock() - lastLJ < 0.9
     end
@@ -5137,7 +5138,7 @@ local function main(character, mode)
             bljStuck = false
             local flatBLJ = (shared.M64Opts or {}).bljAnywhere == true
             -- BLJ cheat: NO hop. He is pushed into the floor and just flies backwards along it at brain speed
-            launch("LongJump", flatBLJ and -6 or CFG.LongJumpV, -dirOf(ljFace) * bljSpeed, ljFace)
+            launch("LongJump", flatBLJ and -6 or CFG.LongJumpV, -dirOf(ljFace) * (bljSpeed * _M.bljMult()), ljFace)
             if flatBLJ then launchGrace = 0.03 end
             play("slow_longjump", 1, 0.05)
             return
@@ -5204,10 +5205,10 @@ local function main(character, mode)
                 local bljA = (shared.M64Opts or {}).bljAnywhere == true
                 if stateTime < 0.25 or bljA then bljStuck = true end -- landed almost at once (low ceiling / stairs) or BLJ anywhere: keep building speed
                 if bljA then
-                    fVel = bljSpeed -- BLJ anywhere: the speed is NOT lost, he keeps going backwards (jump again to build more)
+                    fVel = bljSpeed * _M.bljMult() -- BLJ anywhere: the speed is NOT lost, he keeps going backwards (jump again to build more)
                     moveYaw = ljFace + PI
                     landFriction = 0
-                    _M.bljCarry = bljSpeed
+                    _M.bljCarry = fVel
                 else
                     fVel = 0
                 end
@@ -9128,6 +9129,16 @@ local function main(character, mode)
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror ~= false end, function() shared.M64MetalMirror = not (shared.M64MetalMirror ~= false); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return (shared.M64MetalMirror ~= false) and "Metal Mario:  FULL MIRROR  (no texture, Reflectance 1, default)" or "Metal Mario:  ORIGINAL TEXTURE  (the SM64 metal picture)" end },
                 { "BLJ anywhere cheat", function() return opts.bljAnywhere == true end, function() opts.bljAnywhere = not (opts.bljAnywhere == true); _M.bljCarry = 0 end, nil, function() return (opts.bljAnywhere == true) and "BLJ anywhere cheat ON:  backwards long jumps stack speed on any floor (run, Z + A, then hold BACK + A again and again)" or "BLJ anywhere cheat OFF" end },
+                { "BLJ speed", function() return (opts.bljMult or 1) ~= 1 end, function()
+                    local L = { 0.25, 0.5, 0.75, 1 }
+                    local cur, nx = opts.bljMult or 1, 1
+                    for k, v in ipairs(L) do if math.abs(v - cur) < 0.001 then nx = L[k % #L + 1] break end end
+                    opts.bljMult = nx
+                  end, nil, function()
+                    local m = opts.bljMult or 1
+                    local name = (m < 0.5 and "very slow") or (m < 1 and "slow") or "normal"
+                    return "BLJ speed:  x" .. tostring(m) .. "  (" .. name .. ")  - tap to change"
+                  end },
                 { "UPDATE SCRIPT", function() return false end, function() shared.M64Update() end, nil, function() return "UPDATE SCRIPT" .. (shared.M64UpdStatus and ("  -  " .. shared.M64UpdStatus) or "") end, { on = Color3.fromRGB(60, 130, 240), off = Color3.fromRGB(45, 75, 140) } },
                 { "3-Point Filter (SM64)", function() return CFG.SM64Filter end, function() CFG.SM64Filter = not CFG.SM64Filter; if _M.retexture then _M.retexture() end end },
                 { "Mario Voice", function() return opts.voice end, function() opts.voice = not opts.voice end },
@@ -9588,7 +9599,7 @@ local function main(character, mode)
                             "N64 Controller Display" },
                         Other = { "SM64 HUD (lives, coins, stars)", "Power Meter", "Skull Death Wipe", "SM64 Light", "Light Follows Cam", "2D Skybox",
                             "Side Bars", "SM64 Textures (test)", "Lakitu Cam" },
-                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "Glitch", "Ragdoll (tap, or type /ragdoll)" },
+                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)" },
                     }) do
                     for _, n in ipairs(names) do CAT_MAP[n] = cat end
                 end
