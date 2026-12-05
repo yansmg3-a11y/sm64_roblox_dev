@@ -1,4 +1,4 @@
-shared.M64Build = "20261205-29" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261205-30" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -5135,7 +5135,10 @@ local function main(character, mode)
             ljBack = true
             if bljStuck then bljSpeed = math.min(CFG.BLJMax, bljSpeed * CFG.BLJGrow + CFG.BLJAdd) else bljSpeed = CFG.LongJumpSpeed end
             bljStuck = false
-            launch("LongJump", CFG.LongJumpV, -dirOf(ljFace) * bljSpeed, ljFace)
+            local flatBLJ = (shared.M64Opts or {}).bljAnywhere == true
+            -- BLJ cheat: NO hop. He is pushed into the floor and just flies backwards along it at brain speed
+            launch("LongJump", flatBLJ and -6 or CFG.LongJumpV, -dirOf(ljFace) * bljSpeed, ljFace)
+            if flatBLJ then launchGrace = 0.03 end
             play("slow_longjump", 1, 0.05)
             return
         elseif afterLJ and ljDot > 0.5 then
@@ -5890,6 +5893,9 @@ local function main(character, mode)
                     faceYaw = ljFace
                     if ljBack and ((shared.M64Opts or {}).bljAnywhere == true or workspace:Raycast(root.Position, Vector3.new(0, CFG.ModelHeight * CFG.BLJCeil, 0), rayParams)) then
                         bljStuck = true -- head under a low ceiling (or the BLJ ANYWHERE cheat): short hops, speed keeps stacking
+                    end
+                    if ljBack and (shared.M64Opts or {}).bljAnywhere == true then
+                        vy = math.min(vy, -6) -- BLJ cheat: never rises, he is pressed down onto the floor while he speeds backwards
                     end
                 end
                 if sm64Gravity() then
