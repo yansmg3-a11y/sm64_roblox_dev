@@ -1,4 +1,4 @@
-shared.M64Build = "20261205-33" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261205-32" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -866,35 +866,6 @@ local function main(character, mode)
     _M.LUIGI_VOICE = { jump = true, jump2 = true, jump3 = true, longjump = true, backflip = true, wallkick = true, punch = true, kick = true, dive = true, pound = true, land = true, tripleland = true }
     function _M.voicePitch(name)
         return (PK.luigi and _M.LUIGI_VOICE[name]) and _M.LUIGI_PITCH or 1
-    end
-    -- ---------- ONE VOICE AT A TIME (like SM64: Mario has a single voice channel) ----------
-    -- A new voice always comes out: it cuts the voice that is still going (a 30 ms fade, so there is no click). Sound effects (steps, flap,
-    -- cap, stomp, impact, pipe, warp) are not voices and never cut anything. Two exceptions: the snores follow each other (they are one
-    -- breath in two parts), and nobody talks over the death voice.
-    _M.VOICES = { jump = true, jump2 = true, jump3 = true, longjump = true, backflip = true, wallkick = true, punch = true, kick = true, dive = true,
-        pound = true, land = true, tripleland = true, hurt = true, death = true, bonk = true, ledge = true, ledgeclimb = true, lava = true,
-        snore1 = true, snore2 = true, kit1 = true, kit2 = true, kit3 = true, kitlong = true, kwon = true, kna = true, kbe = true, kthe = true,
-        kguy = true, kno = true, scream = true }
-    -- call right before a voice starts: false = it has to stay silent (the death voice is playing), true = go ahead (the old voice is cut)
-    function _M.voiceCheck(name)
-        local cur = _M.voiceNow
-        if cur and cur.snd and cur.snd.Parent and cur.snd.Playing then
-            if cur.name == "death" and name ~= "death" then return false end
-            local snoreNow = (name == "snore1" or name == "snore2")
-            local snoreOld = (cur.name == "snore1" or cur.name == "snore2")
-            if not (snoreNow and snoreOld) then
-                _M.voiceNow = nil
-                local old = cur.snd
-                if cur.keep then -- (the falling scream is one sound that is reused: just stop it)
-                    pcall(function() old:Stop() end)
-                    if cur.onCut then pcall(cur.onCut) end
-                else
-                    pcall(function() game:GetService("TweenService"):Create(old, TweenInfo.new(0.03), { Volume = 0 }):Play() end)
-                    task.delay(0.04, function() pcall(function() old:Stop(); old:Destroy() end) end)
-                end
-            end
-        end
-        return true
     end
     -- SMGyan's voice: YOUR recorded lines (AC noise removed), packed inside the script and saved once as m64_smg_<name>.mp3.
     -- More than one clip for a move = one is picked at random each time. Moves without a clip keep the normal voice.
@@ -3262,6 +3233,7 @@ local function main(character, mode)
                         fall = 102933665532878, climb = 114119813149640, swimidle = 103499805709207, swim = 100993431785272,
                         crouch = 74410706933343, punch = 96551507584712, double = 124284724943368, longjump = 127150074155557,
                         groundpound = 95128526244610, triple = 119889021060156, backflip = 134237362702134, wallkick = 117830374930403,
+                        kick = 136004485570200, -- NEW kick animation from rainbownoob127 / gildedcore127's SUPER PLATFORMER 64 update (credited in the Credits menu)
                     }
                     local LOOP = { idle = true, walk = true, run = true, fall = true, climb = true, swimidle = true, swim = true, crouch = true }
                     local tracks, curKey = {}, nil
@@ -3288,7 +3260,8 @@ local function main(character, mode)
                         if has("longjump") then return "longjump" end
                         if has("ground_pound") then return "groundpound" end
                         if has("double_jump") then return "double" end
-                        if has("punch") or has("kick") then return "punch" end
+                        if has("kick") then return "kick" end
+                        if has("punch") then return "punch" end
                         if has("dive") or has("jump") then return "jump" end
                         if has("fall") then return "fall" end
                         if has("run") then return "run" end
@@ -7739,22 +7712,12 @@ local function main(character, mode)
                 end
                 local asset, playback = _M.soundAsset(_M.smgPick(name))
                 if not asset then return end
-                local isVoice = _M.VOICES[name]
-                if isVoice then
-                    if SFXX.screaming then -- a voice cuts the falling scream too
-                        pcall(function() SFXX.scream:Stop() end)
-                        SFXX.screaming = false
-                        SFXX.screamCut = true
-                    end
-                    if not _M.voiceCheck(name) then return end -- (only the death voice can not be cut)
-                end
                 local sound = Instance.new("Sound")
                 sound.SoundId = asset
                 sound.PlaybackSpeed = playback * _M.voicePitch(name) * (PK.smgyan and _M.SMG_VMAP[name] and 1 or (0.97 + math.random() * 0.06))
                 sound.Volume = volume or 1
                 sound.RollOffMaxDistance = 150
                 sound.Parent = root
-                if isVoice then _M.voiceNow = { name = name, snd = sound } end
                 sound:Play()
                 Debris:AddItem(sound, 4)
                 if not PK.netpeer then
@@ -9126,7 +9089,7 @@ local function main(character, mode)
                 { "Custom Steps", function() return opts.customSteps ~= false end, function() opts.customSteps = not (opts.customSteps ~= false) end, nil, function() local T = _M.STEPS; if opts.customSteps == false then return "Custom Steps:  off  (normal steps)" end return "Custom Steps:  " .. (T.status ~= "" and T.status or "on") end, _M.MUS.blue },
                 { "  Steps Rescan", function() return opts.customSteps ~= false end, function() local T = _M.STEPS; T.scanned = false; T.scan(true) end, function() return opts.customSteps ~= false end, function() return "Rescan the GitHub steps folder  (tap = read it again)" end, _M.MUS.blue },
                 { "Nintendo Pad Layout", function() return opts.nintendoPad == true end, function() opts.nintendoPad = not (opts.nintendoPad == true) end, nil, function() return (opts.nintendoPad == true) and "Controller:  Nintendo layout  (right button = jump, bottom button = punch)" or "Controller:  Xbox layout  (A / bottom = jump, X or B = punch)" end },
-                { "Credits", function() return true end, function() end, nil, function() return "Credits:  Multiplayer by Error101_s" end, _M.MUS.blue },
+                { "Credits", function() return true end, function() end, nil, function() return "Credits:  Multiplayer by Error101_s  |  Kick animation by rainbownoob127 / gildedcore127 (SUPER PLATFORMER 64)" end, _M.MUS.blue },
                 { "Combat Mode", function() return opts.combat ~= false end, function() opts.combat = not (opts.combat ~= false) end, nil, function() return (opts.combat ~= false) and "Combat Mode:  ON  (punches, kicks and pounds hurt)" or "Combat Mode:  OFF  (nobody is hurt by Mario's moves)" end },
                 { "Battle Music", function() return opts.battleMusic ~= false end, function() opts.battleMusic = not (opts.battleMusic ~= false); local B = shared.M64Battle; if B and opts.battleMusic ~= false then B.prepare() end end, nil, function() local B = shared.M64Battle; if opts.battleMusic == false then return "Battle Music:  off" end if not B then return "Battle Music:  on  (needs multiplayer)" end return "Battle Music:  " .. (B.status ~= "" and B.status or "on") end, _M.MUS.blue },
                 { "  Battle Shake", function() return (shared.M64Battle and shared.M64Battle.shake or 1) > 0 end, function() local B = shared.M64Battle; if B then local v = { 0, 0.5, 1, 1.6 }; local i = 1; for k, x in ipairs(v) do if x == B.shake then i = k end end; B.shake = v[i % #v + 1] end end, function() return opts.battleMusic ~= false end, function() local B = shared.M64Battle; local sh = B and B.shake or 1; return "Beat screen shake:  " .. (sh == 0 and "off" or (sh < 1 and "low" or (sh > 1 and "high" or "normal"))) .. "  (tap = change)" end, _M.MUS.blue },
@@ -10591,7 +10554,7 @@ local function main(character, mode)
                     if not grounded and vel.Y < -70 * k and not FXS.gliding and state ~= "GroundPound" and state ~= "GPStart" then
                         SFXX.fallT += dt
                         if SFXX.fallT > 0.45 then _M.fallScreamT = os.clock() end -- he is screaming now (used for the hard-landing knockback)
-                        if SFXX.fallT > 0.45 and not SFXX.screaming and not SFXX.screamCut and opts.voice then
+                        if SFXX.fallT > 0.45 and not SFXX.screaming and opts.voice then
                             SFXX.screaming = true
                             if PK.stant then
                                 _M.stantBubble(root, "Aaaaaah!", CFG.ModelHeight)
@@ -10600,19 +10563,12 @@ local function main(character, mode)
                                     local a = _M.soundAsset(_M.smgPick("scream"))
                                     if a then SFXX.scream.SoundId = a end
                                 end
-                                if _M.voiceCheck("scream") then -- (cuts the voice that is still going)
-                                    _M.voiceNow = { name = "scream", snd = SFXX.scream, keep = true, onCut = function() SFXX.screaming = false; SFXX.screamCut = true end }
-                                    SFXX.scream.TimePosition = 0
-                                    SFXX.scream:Play()
-                                else
-                                    SFXX.screaming = false
-                                    SFXX.screamCut = true
-                                end
+                                SFXX.scream.TimePosition = 0
+                                SFXX.scream:Play()
                             end
                         end
                     elseif grounded or vel.Y > -25 * k or FXS.gliding then
                         SFXX.fallT = 0
-                        SFXX.screamCut = false -- (landed: the next long fall may scream again)
                         if SFXX.screaming then SFXX.screaming = false; SFXX.scream:Stop() end
                     end
                 end
@@ -12310,8 +12266,6 @@ local function main(character, mode)
                 end
                 local soundId, playbackSpeed = _M.soundAsset(_M.smgPick(name))
                 if not soundId then return end
-                local isVoice = _M.VOICES[name]
-                if isVoice and not _M.voiceCheck(name) then return end -- (their old voice is cut, like for your own Mario)
                 local sound = Instance.new("Sound")
                 sound.Name = "M64PeerSound_" .. name
                 sound.SoundId = soundId
@@ -12321,7 +12275,6 @@ local function main(character, mode)
                 sound.RollOffMode = Enum.RollOffMode.Inverse
                 sound.PlaybackSpeed = playbackSpeed * _M.voicePitch(name)
                 sound.Parent = root
-                if isVoice then _M.voiceNow = { name = name, snd = sound } end
                 sound:Play()
                 Debris:AddItem(sound, 5)
             end
