@@ -7480,13 +7480,25 @@ local function main(character, mode)
                                 if not owner then error("bad folder link") end
                                 local data = (not force) and shared.M64StepsIndex and shared.M64StepsIndex.key == f and shared.M64StepsIndex.data
                                 if not data then
-                                    data = game:GetService("HttpService"):JSONDecode(game:HttpGet("https://api.github.com/repos/" .. owner .. "/" .. repo .. "/git/trees/" .. branch .. "?recursive=1"))
+                                    local HS = game:GetService("HttpService")
+                                    local okA, dA = pcall(function() return HS:JSONDecode(game:HttpGet("https://api.github.com/repos/" .. owner .. "/" .. repo .. "/git/trees/" .. branch .. "?recursive=1")) end)
+                                    if okA and type(dA) == "table" and dA.tree then
+                                        data = dA
+                                    else -- GitHub's API says no (limit of ~60 requests/hour): jsDelivr lists the same public repo with no limit
+                                        local okJ, dJ = pcall(function() return HS:JSONDecode(game:HttpGet("https://data.jsdelivr.com/v1/package/gh/" .. owner .. "/" .. repo .. "@" .. branch .. "/flat")) end)
+                                        if okJ and type(dJ) == "table" and dJ.files then
+                                            data = { tree = {} }
+                                            for _, fl in ipairs(dJ.files) do data.tree[#data.tree + 1] = { type = "blob", path = string.sub(fl.name, 2) } end
+                                        else
+                                            error("GitHub: " .. tostring(dA) .. " | jsDelivr: " .. tostring(dJ))
+                                        end
+                                    end
                                     shared.M64StepsIndex = { key = f, data = data }
                                 end
                                 local surf, n = {}, 0
                                 for _, e in ipairs(data.tree or {}) do
                                     local low = string.lower(e.path or "")
-                                    if e.type == "blob" and string.sub(e.path, 1, #path + 1) == path .. "/" and (string.match(low, "%.mp3$") or string.match(low, "%.ogg$")) then
+                                    if e.type == "blob" and string.sub(e.path, 1, #path + 1) == path .. "/" and (string.match(low, "%.mp3$") or string.match(low, "%.ogg$") or string.match(low, "%.wav$")) then
                                         local rel = string.sub(e.path, #path + 2)
                                         local top = string.match(rel, "^([^/]+)/") or rel
                                         local key = _M.STEPS.keyOf(top)
@@ -7510,7 +7522,7 @@ local function main(character, mode)
                             table.sort(names)
                             T.say("found: " .. table.concat(names, ", "))
                         else
-                            T.say("can't read the folder, using the normal steps")
+                            T.say("can't read the folder (" .. string.sub(tostring(res), 1, 140) .. "), using the normal steps")
                         end
                         if done then pcall(done) end
                 end)
@@ -7522,13 +7534,13 @@ local function main(character, mode)
                 T.loading[key] = true
                 task.spawn(function()
                         for _, f in ipairs(T.surf[key] or {}) do
-                            pcall(function()
+                            local okF, errF = pcall(function()
                                     if f.role == "loop" then return end
-                                    if not (isfile and writefile and getcustomasset) then return end
+                                    if not (isfile and writefile and getcustomasset) then error("this executor can't save files (needs writefile + getcustomasset)") end
                                     local fn = "m64step_" .. string.gsub(f.path, "[^%w%._%-]", "_") .. (f.b64 and ("_" .. #f.b64 .. ".mp3") or "")
                                     if not isfile(fn) then
                                         local data = f.b64 and buffer.tostring(_M.b64buffer(f.b64)) or game:HttpGet(f.url)
-                                        if #data < 100 then return end
+                                        if #data < 100 then error("empty download: " .. tostring(f.url)) end
                                         writefile(fn, data)
                                     end
                                     local snd = Instance.new("Sound")
@@ -7537,6 +7549,7 @@ local function main(character, mode)
                                     snd:SetAttribute("M64Custom", true)
                                     f.snd = snd
                             end)
+                            if not okF then T.say("download failed (" .. key .. "): " .. string.sub(tostring(errF), 1, 110)) end
                         end
                 end)
             end
