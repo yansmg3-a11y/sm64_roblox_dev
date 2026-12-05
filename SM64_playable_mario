@@ -1,4 +1,4 @@
-shared.M64Build = "20261205-32" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261205-33" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -866,6 +866,35 @@ local function main(character, mode)
     _M.LUIGI_VOICE = { jump = true, jump2 = true, jump3 = true, longjump = true, backflip = true, wallkick = true, punch = true, kick = true, dive = true, pound = true, land = true, tripleland = true }
     function _M.voicePitch(name)
         return (PK.luigi and _M.LUIGI_VOICE[name]) and _M.LUIGI_PITCH or 1
+    end
+    -- ---------- ONE VOICE AT A TIME (like SM64: Mario has a single voice channel) ----------
+    -- A new voice always comes out: it cuts the voice that is still going (a 30 ms fade, so there is no click). Sound effects (steps, flap,
+    -- cap, stomp, impact, pipe, warp) are not voices and never cut anything. Two exceptions: the snores follow each other (they are one
+    -- breath in two parts), and nobody talks over the death voice.
+    _M.VOICES = { jump = true, jump2 = true, jump3 = true, longjump = true, backflip = true, wallkick = true, punch = true, kick = true, dive = true,
+        pound = true, land = true, tripleland = true, hurt = true, death = true, bonk = true, ledge = true, ledgeclimb = true, lava = true,
+        snore1 = true, snore2 = true, kit1 = true, kit2 = true, kit3 = true, kitlong = true, kwon = true, kna = true, kbe = true, kthe = true,
+        kguy = true, kno = true, scream = true }
+    -- call right before a voice starts: false = it has to stay silent (the death voice is playing), true = go ahead (the old voice is cut)
+    function _M.voiceCheck(name)
+        local cur = _M.voiceNow
+        if cur and cur.snd and cur.snd.Parent and cur.snd.Playing then
+            if cur.name == "death" and name ~= "death" then return false end
+            local snoreNow = (name == "snore1" or name == "snore2")
+            local snoreOld = (cur.name == "snore1" or cur.name == "snore2")
+            if not (snoreNow and snoreOld) then
+                _M.voiceNow = nil
+                local old = cur.snd
+                if cur.keep then -- (the falling scream is one sound that is reused: just stop it)
+                    pcall(function() old:Stop() end)
+                    if cur.onCut then pcall(cur.onCut) end
+                else
+                    pcall(function() game:GetService("TweenService"):Create(old, TweenInfo.new(0.03), { Volume = 0 }):Play() end)
+                    task.delay(0.04, function() pcall(function() old:Stop(); old:Destroy() end) end)
+                end
+            end
+        end
+        return true
     end
     -- SMGyan's voice: YOUR recorded lines (AC noise removed), packed inside the script and saved once as m64_smg_<name>.mp3.
     -- More than one clip for a move = one is picked at random each time. Moves without a clip keep the normal voice.
@@ -7710,12 +7739,22 @@ local function main(character, mode)
                 end
                 local asset, playback = _M.soundAsset(_M.smgPick(name))
                 if not asset then return end
+                local isVoice = _M.VOICES[name]
+                if isVoice then
+                    if SFXX.screaming then -- a voice cuts the falling scream too
+                        pcall(function() SFXX.scream:Stop() end)
+                        SFXX.screaming = false
+                        SFXX.screamCut = true
+                    end
+                    if not _M.voiceCheck(name) then return end -- (only the death voice can not be cut)
+                end
                 local sound = Instance.new("Sound")
                 sound.SoundId = asset
                 sound.PlaybackSpeed = playback * _M.voicePitch(name) * (PK.smgyan and _M.SMG_VMAP[name] and 1 or (0.97 + math.random() * 0.06))
                 sound.Volume = volume or 1
                 sound.RollOffMaxDistance = 150
                 sound.Parent = root
+                if isVoice then _M.voiceNow = { name = name, snd = sound } end
                 sound:Play()
                 Debris:AddItem(sound, 4)
                 if not PK.netpeer then
@@ -10552,7 +10591,7 @@ local function main(character, mode)
                     if not grounded and vel.Y < -70 * k and not FXS.gliding and state ~= "GroundPound" and state ~= "GPStart" then
                         SFXX.fallT += dt
                         if SFXX.fallT > 0.45 then _M.fallScreamT = os.clock() end -- he is screaming now (used for the hard-landing knockback)
-                        if SFXX.fallT > 0.45 and not SFXX.screaming and opts.voice then
+                        if SFXX.fallT > 0.45 and not SFXX.screaming and not SFXX.screamCut and opts.voice then
                             SFXX.screaming = true
                             if PK.stant then
                                 _M.stantBubble(root, "Aaaaaah!", CFG.ModelHeight)
@@ -10561,12 +10600,19 @@ local function main(character, mode)
                                     local a = _M.soundAsset(_M.smgPick("scream"))
                                     if a then SFXX.scream.SoundId = a end
                                 end
-                                SFXX.scream.TimePosition = 0
-                                SFXX.scream:Play()
+                                if _M.voiceCheck("scream") then -- (cuts the voice that is still going)
+                                    _M.voiceNow = { name = "scream", snd = SFXX.scream, keep = true, onCut = function() SFXX.screaming = false; SFXX.screamCut = true end }
+                                    SFXX.scream.TimePosition = 0
+                                    SFXX.scream:Play()
+                                else
+                                    SFXX.screaming = false
+                                    SFXX.screamCut = true
+                                end
                             end
                         end
                     elseif grounded or vel.Y > -25 * k or FXS.gliding then
                         SFXX.fallT = 0
+                        SFXX.screamCut = false -- (landed: the next long fall may scream again)
                         if SFXX.screaming then SFXX.screaming = false; SFXX.scream:Stop() end
                     end
                 end
@@ -12264,6 +12310,8 @@ local function main(character, mode)
                 end
                 local soundId, playbackSpeed = _M.soundAsset(_M.smgPick(name))
                 if not soundId then return end
+                local isVoice = _M.VOICES[name]
+                if isVoice and not _M.voiceCheck(name) then return end -- (their old voice is cut, like for your own Mario)
                 local sound = Instance.new("Sound")
                 sound.Name = "M64PeerSound_" .. name
                 sound.SoundId = soundId
@@ -12273,6 +12321,7 @@ local function main(character, mode)
                 sound.RollOffMode = Enum.RollOffMode.Inverse
                 sound.PlaybackSpeed = playbackSpeed * _M.voicePitch(name)
                 sound.Parent = root
+                if isVoice then _M.voiceNow = { name = name, snd = sound } end
                 sound:Play()
                 Debris:AddItem(sound, 5)
             end
