@@ -1,4 +1,4 @@
-shared.M64Build = "20261204-30" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261205-29" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -4377,14 +4377,14 @@ local function main(character, mode)
        -- camera is a set distance behind, then it follows), swings round behind him when he runs, stays low while he jumps (it only follows his
        -- height when he leaves its window or lands), and backs away when he runs at it. Arrow keys / right mouse / right stick turn it (C buttons).
         local okSC, errSC = pcall(function()
-            local SC = { on = false, pos = nil, out = nil, fxz = nil, fy = nil, hy = nil, pitch = math.rad(5), dist = nil, rmb = false,
+            local SC = { on = false, pos = nil, out = nil, fxz = nil, fy = nil, hy = nil, pitch = math.rad(12), dist = nil, rmb = false,
                          touches = {}, conns = {}, prevFov = nil }
             local rayP = RaycastParams.new()
             rayP.FilterType = Enum.RaycastFilterType.Exclude
             local function MH() return CFG.ModelHeight or 5 end
             local function unbind() pcall(function() RunService:UnbindFromRenderStep("M64Sm64Cam") end) end
             local function focusOf()
-                return Vector3.new(SC.fxz.X, SC.fy + MH() * 0.7, SC.fxz.Z)
+                return Vector3.new(SC.fxz.X, SC.fy + MH() * 0.8, SC.fxz.Z) -- looks a bit above Mario: he sits in the lower middle of the picture, like in the game
             end
             local function turn(a) -- swing the camera round Mario
                 if not SC.pos or not SC.fxz then return end
@@ -4407,7 +4407,7 @@ local function main(character, mode)
                     local yi = (UIS:IsKeyDown(Enum.KeyCode.Left) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.Right) and 1 or 0)
                     local zi = (UIS:IsKeyDown(Enum.KeyCode.Down) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.Up) and 1 or 0)
                     if yi ~= 0 then turn(yi * 1.7 * dt) end
-                    if zi ~= 0 then SC.dist = math.clamp(SC.dist * (1 + zi * 0.9 * dt), h * 0.7, h * 14) end
+                    if zi ~= 0 then SC.dist = math.clamp(SC.dist * (1 + zi * 0.9 * dt), h * 1.6, h * 10) end
                 end
                 pcall(function()
                     for _, st in ipairs(UIS:GetGamepadState(Enum.UserInputType.Gamepad1)) do
@@ -4420,27 +4420,17 @@ local function main(character, mode)
                 -- the point he is looked at: follows sideways at once, but his HEIGHT only when he lands or leaves the camera's window
                 local mp = root.Position
                 local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
-                local swim = humanoid:GetState() == Enum.HumanoidStateType.Swimming -- in the water the camera follows him like on the ground
                 local tgt
-                if grounded or swim then tgt = mp.Y
-                elseif mp.Y > SC.fy + h * 2.2 then tgt = mp.Y - h * 2.2
-                elseif mp.Y < SC.fy - h * 1.6 then tgt = mp.Y + h * 1.6
+                if grounded then tgt = mp.Y
+                elseif mp.Y > SC.fy + h * 1.0 then tgt = mp.Y - h * 1.0
+                elseif mp.Y < SC.fy - h * 0.8 then tgt = mp.Y + h * 0.8
                 else tgt = SC.fy end
-                SC.fy += (tgt - SC.fy) * (1 - math.exp(-dt * ((grounded or swim) and 4.5 or 9)))
+                SC.fy += (tgt - SC.fy) * (1 - math.exp(-dt * (grounded and 4.5 or 7)))
                 SC.fxz = SC.fxz:Lerp(Vector3.new(mp.X, 0, mp.Z), 1 - math.exp(-dt * 10))
                 local f = focusOf()
-                -- the angle: on land as set (C buttons / stick); swimming it looks down at him more, and steeper the more he dives (like SM64's water camera)
-                local vel0 = root.AssemblyLinearVelocity
-                local wantPitch = SC.pitch
-                if swim then
-                    local dive = math.clamp(-vel0.Y / 16, -0.4, 1) -- 1 = diving fast, negative = rising
-                    wantPitch = math.max(SC.pitch, math.rad(20) + dive * math.rad(26))
-                end
-                SC.pe = SC.pe or SC.pitch
-                SC.pe += (wantPitch - SC.pe) * (1 - math.exp(-dt * 2.5))
                 -- trailing: the camera only moves when Mario gets too far (follows) or too close (backs away)
                 local D = SC.dist
-                local Dh = D * math.cos(SC.pe)
+                local Dh = D * math.cos(SC.pitch)
                 local off = SC.pos - f
                 local flat = Vector3.new(off.X, 0, off.Z)
                 local hd = flat.Magnitude
@@ -4451,33 +4441,52 @@ local function main(character, mode)
                 -- running swings the camera round behind him (not when he runs straight at it: then it just backs away)
                 local v = root.AssemblyLinearVelocity
                 local fv = Vector3.new(v.X, 0, v.Z)
-                if (grounded and fv.Magnitude > 8) or (swim and fv.Magnitude > 3) then
+                if grounded and fv.Magnitude > 8 then
                     local behind = -fv.Unit
                     local ca = math.atan2(dirH.X, dirH.Z)
                     local ba = math.atan2(behind.X, behind.Z)
                     local d = (ba - ca + math.pi) % (2 * math.pi) - math.pi
                     if math.abs(d) < math.rad(125) then
-                        local rate = math.clamp(fv.Magnitude / (swim and 16 or (CFG.RunMax or 30)), 0, 1.2) * 1.1
+                        local rate = math.clamp(fv.Magnitude / (CFG.RunMax or 30), 0, 1.2) * 1.1
                         local step2 = math.clamp(d, -rate * dt, rate * dt)
                         local c, s2 = math.cos(step2), math.sin(step2)
                         dirH = Vector3.new(dirH.X * c + dirH.Z * s2, 0, -dirH.X * s2 + dirH.Z * c)
                     end
                 end
-                local wantH = math.sin(SC.pe) * D
+                local wantH = math.sin(SC.pitch) * D
                 SC.hy = SC.hy and (SC.hy + (wantH - SC.hy) * (1 - math.exp(-dt * 3))) or wantH
                 SC.pos = f + dirH * hd + Vector3.new(0, SC.hy, 0)
-                -- walls: if something is between Mario and the camera, the camera comes closer
+                -- CORNERS / WALLS / CEILINGS (like a small room in the game): several rays go from Mario to the camera (middle, left, right, above,
+                -- below). The nearest hit decides how close the camera has to come. It slides IN along the floor keeping its height (so it looks
+                -- down more in a tight corner), and it can never go through a wall, the ceiling or the floor.
                 rayP.FilterDescendantsInstances = { character }
                 local want = SC.pos
-                local hit = workspace:Raycast(f, want - f, rayP)
-                local blocked = false
-                if hit then
-                    blocked = true
-                    want = hit.Position + (f - hit.Position).Unit * math.min(1.2, h * 0.3)
+                local fullV = SC.pos - f
+                local L = fullV.Magnitude
+                local right = dirH:Cross(Vector3.yAxis)
+                local best = 1
+                if L > 0.1 then
+                    local offs = { Vector3.zero, right * (h * 0.5), -right * (h * 0.5), Vector3.new(0, h * 0.4, 0), Vector3.new(0, -h * 0.25, 0) }
+                    for _, o in ipairs(offs) do
+                        local hit = workspace:Raycast(f, fullV + o, rayP)
+                        if hit then best = math.min(best, math.clamp((hit.Position - f).Magnitude / (fullV + o).Magnitude, 0, 1)) end
+                    end
                 end
-                SC.out = SC.out and SC.out:Lerp(want, 1 - math.exp(-dt * (blocked and 20 or 7))) or want
+                local blocked = best < 0.999
+                if blocked then
+                    local freeL = math.max(h * 1.3, best * L - 0.7)
+                    local k = math.min(1, freeL / L)
+                    local newHd = math.max(h * 1.1, hd * k)
+                    want = f + dirH * newHd + Vector3.new(0, SC.hy * (0.55 + 0.45 * k), 0)
+                end
+                local ceil = workspace:Raycast(want, Vector3.new(0, h * 0.6, 0), rayP)
+                if ceil then want = Vector3.new(want.X, ceil.Position.Y - 0.5, want.Z); blocked = true end
+                local flr = workspace:Raycast(want + Vector3.new(0, h * 0.5, 0), Vector3.new(0, -(h * 0.5 + 0.2), 0), rayP)
+                if flr then want = Vector3.new(want.X, math.max(want.Y, flr.Position.Y + 0.6), want.Z) end
+                local closer = (want - f).Magnitude < ((SC.out or want) - f).Magnitude
+                SC.out = SC.out and SC.out:Lerp(want, 1 - math.exp(-dt * (closer and 16 or 3))) or want -- it comes in fast, and backs out slowly again
                 cam.CFrame = CFrame.lookAt(SC.out, f)
-                cam.FieldOfView = 45 -- the field of view of the real game
+                cam.FieldOfView = 50
             end
             local function setOn(v)
                 if v == SC.on then return end
@@ -4489,7 +4498,7 @@ local function main(character, mode)
                     local mp = root.Position
                     SC.fxz = Vector3.new(mp.X, 0, mp.Z)
                     SC.fy = mp.Y
-                    SC.dist = SC.dist or (MH() * (shared.M64CamDist or 1.4)) -- the close view right behind his head (shared.M64CamDist = 5.2 gives the old far distance)
+                    SC.dist = SC.dist or (MH() * 3.4)
                     local f = focusOf()
                     local dirH = Vector3.new(0, 0, 1)
                     if cam then
@@ -4556,7 +4565,7 @@ local function main(character, mode)
                         SC.pitch = math.clamp(SC.pitch + input.Delta.Y * 0.004, -0.15, 1.2)
                     end
                 elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gpe then
-                    SC.dist = math.clamp((SC.dist or MH() * (shared.M64CamDist or 1.4)) * (1 - input.Position.Z * 0.1), MH() * 0.7, MH() * 14)
+                    SC.dist = math.clamp((SC.dist or MH() * 3.4) * (1 - input.Position.Z * 0.1), MH() * 1.6, MH() * 10)
                 end
             end)
             local function destroy()
@@ -5106,6 +5115,9 @@ local function main(character, mode)
         CFG.LavaFire = f
         task.delay(3, function() if f.Parent then f:Destroy() end end)
     end
+    _M.bljHoldOk = function() -- BLJ cheat: just HOLD jump (no Z needed) and the backwards long jumps keep coming, as fast as you land
+        return (shared.M64Opts or {}).bljAnywhere == true and jumpHeld() and os.clock() - lastLJ < 0.9
+    end
     local function doJump()
         local dirv = dirOf(moveYaw)
         local mvIn, mgIn = getMove()
@@ -5117,6 +5129,7 @@ local function main(character, mode)
             _M.ljHold = false
             if math.abs(ljDot) <= 0.5 then ljDot = ljBack and -1 or 1 end
         end
+        if afterLJ and (shared.M64Opts or {}).bljAnywhere == true then ljDot = -1 end -- BLJ cheat: everything after a long jump is a BACKWARDS long jump
         if afterLJ and ljDot < -0.5 then
             -- backwards long jump: keep facing the long-jump direction, travel the opposite way
             ljBack = true
@@ -6067,7 +6080,7 @@ local function main(character, mode)
                 if state == "Emote" and (wantYaw or fresh("jump") or fresh("attack") or stateTime > emoteLen) then
                     setState("Idle")
                 end
-                if fresh("jump") and state ~= "Emote" then
+                if (fresh("jump") or _M.bljHoldOk()) and state ~= "Emote" then
                     doJump()
                 elseif fresh("attack") and not held.crouch and state ~= "Emote" then
                     startAttack()
@@ -6254,11 +6267,11 @@ local function main(character, mode)
                 fVel = math.max(0, fVel - landFriction * dt)
                 groundDrive(fVel, moveYaw)
                 -- holding Z + A after a long jump: he long jumps again at once, no stop in between (forward, or backwards if it was a backwards one)
-                local zaChain = landAnim == "crouch_from_fast_longjump" and held.crouch and jumpHeld() and stateTime > 0.02
+                local zaChain = (landAnim == "crouch_from_fast_longjump" and held.crouch and jumpHeld() and stateTime > 0.02) or (stateTime > 0.02 and _M.bljHoldOk())
                 if zaChain then
                     _M.ljHold = true
                     doJump()
-                elseif fresh("jump") and (not landFreeze or stateTime > 0.15) then
+                elseif fresh("jump") and (not landFreeze or stateTime > 0.15 or ((shared.M64Opts or {}).bljAnywhere == true and os.clock() - lastLJ < 0.9)) then
                     doJump()
                 elseif landAnim == "ground_pound_landing" and stateTime >= landLock then
                     -- ground pound over: get up with the same animation as getting up from the belly slide
