@@ -1,4 +1,4 @@
-shared.M64Build = "20261205-32" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261206-36" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -866,6 +866,36 @@ local function main(character, mode)
     _M.LUIGI_VOICE = { jump = true, jump2 = true, jump3 = true, longjump = true, backflip = true, wallkick = true, punch = true, kick = true, dive = true, pound = true, land = true, tripleland = true }
     function _M.voicePitch(name)
         return (PK.luigi and _M.LUIGI_VOICE[name]) and _M.LUIGI_PITCH or 1
+    end
+    -- ---------- ONE VOICE AT A TIME (like SM64: Mario has a single voice channel) ----------
+    -- A new voice always comes out: the voice that is still going is cut off RIGHT AWAY (no fade, like the game).
+    -- SM64 menu > Sound > Voice Cut: ON = cut off (default), OFF = no cutting, voices can overlap.
+    -- Sound effects (steps, flap, cap, stomp, impact, pipe, warp) are not voices and never cut anything. Two exceptions: the snores follow
+    -- each other (one breath in two parts), and nobody talks over the death voice.
+    _M.VOICES = { jump = true, jump2 = true, jump3 = true, longjump = true, backflip = true, wallkick = true, punch = true, kick = true, dive = true,
+        pound = true, land = true, tripleland = true, hurt = true, death = true, bonk = true, ledge = true, ledgeclimb = true, lava = true,
+        snore1 = true, snore2 = true, kit1 = true, kit2 = true, kit3 = true, kitlong = true, kwon = true, kna = true, kbe = true, kthe = true,
+        kguy = true, kno = true, scream = true }
+    -- call right before a voice starts: false = it has to stay silent (the death voice is playing), true = go ahead (the old voice is cut)
+    function _M.voiceCheck(name)
+        local cur = _M.voiceNow
+        local mode = (shared.M64Opts or {}).voiceCut or "instant"
+        if mode ~= "off" and cur and cur.snd and cur.snd.Parent and cur.snd.Playing then
+            if cur.name == "death" and name ~= "death" then return false end
+            local snoreNow = (name == "snore1" or name == "snore2")
+            local snoreOld = (cur.name == "snore1" or cur.name == "snore2")
+            if not (snoreNow and snoreOld) then
+                _M.voiceNow = nil
+                local old = cur.snd
+                if cur.keep then -- (the falling scream is one sound that is reused: it is just stopped)
+                    pcall(function() old:Stop() end)
+                    if cur.onCut then pcall(cur.onCut) end
+                else
+                    pcall(function() old:Stop(); old:Destroy() end) -- cut off right away, no fade
+                end
+            end
+        end
+        return true
     end
     -- SMGyan's voice: YOUR recorded lines (AC noise removed), packed inside the script and saved once as m64_smg_<name>.mp3.
     -- More than one clip for a move = one is picked at random each time. Moves without a clip keep the normal voice.
@@ -5117,6 +5147,10 @@ local function main(character, mode)
         CFG.LavaFire = f
         task.delay(3, function() if f.Parent then f:Destroy() end end)
     end
+    -- SM64 EXACT MOVES (menu "SM64 exact moves"): launch speeds / heights taken from the real game's code (kit files). ON by default.
+    _M.EXACT = function() return (shared.M64Opts or {}).sm64Exact ~= false end
+    _M.SPD = function() return CFG.RunMax / 32 end -- studs/s for 1 SM64 unit per frame (the real game's top run speed is 32)
+    _M.VSC = function() return CFG.JumpV / 42 end -- vertical: the real single jump starts at 42, here at JumpV (so every jump keeps the real proportions)
     _M.bljMult = function() return math.clamp((shared.M64Opts or {}).bljMult or 1, 0.1, 1) end -- BLJ speed setting (menu: "BLJ speed")
     _M.bljHoldOk = function() -- BLJ cheat: just HOLD jump (no Z needed) and the backwards long jumps keep coming, as fast as you land
         return (shared.M64Opts or {}).bljAnywhere == true and jumpHeld() and os.clock() - lastLJ < 0.9
@@ -5147,20 +5181,20 @@ local function main(character, mode)
         elseif afterLJ and ljDot > 0.5 then
             -- forward again: another long jump the way you were going
             ljBack, bljStuck = false, false
-            launch("LongJump", CFG.LongJumpV, dirOf(ljFace) * math.max(fVel, CFG.LongJumpSpeed), ljFace)
+            launch("LongJump", CFG.LongJumpV, dirOf(ljFace) * (_M.EXACT() and math.min(fVel * 1.5, 48 * _M.SPD()) or math.max(fVel, CFG.LongJumpSpeed)), ljFace)
             return
         end
         if state == "Crouch" or state == "Crawl" then
             if fVel > CFG.LongJumpMin then
                 ljBack = false
                 ljFace, bljStuck = moveYaw, false
-                launch("LongJump", CFG.LongJumpV, dirv * math.max(fVel, CFG.LongJumpSpeed), moveYaw)
+                launch("LongJump", CFG.LongJumpV, dirv * (_M.EXACT() and math.min(fVel * 1.5, 48 * _M.SPD()) or math.max(fVel, CFG.LongJumpSpeed)), moveYaw)
             else
-                launch("Backflip", CFG.BackflipV, -dirOf(faceYaw) * CFG.BackflipBack, faceYaw)
+                launch("Backflip", _M.EXACT() and 62 * _M.VSC() or CFG.BackflipV, -dirOf(faceYaw) * (_M.EXACT() and 16 * _M.SPD() or CFG.BackflipBack), faceYaw)
             end
         elseif state == "Skid" then
             moveYaw = skidFace -- jumping out of a turning skid: face AND move the new way, so landing doesn't spin him back around
-            launch("SideFlip", CFG.SideFlipV, dirOf(skidFace) * CFG.SideFlipSpeed, skidFace + PI) -- like SM64: he flies the new way but the flip is drawn BACKWARDS (turned 180 degrees)
+            launch("SideFlip", _M.EXACT() and 62 * _M.VSC() or CFG.SideFlipV, dirOf(skidFace) * (_M.EXACT() and 8 * _M.SPD() or CFG.SideFlipSpeed), skidFace + PI) -- like SM64: he flies the new way but the flip is drawn BACKWARDS (turned 180 degrees)
         else
             local n = 1
             if os.clock() - lastLand < CFG.ChainWindow then
@@ -5169,7 +5203,14 @@ local function main(character, mode)
                 elseif n == 3 and fVel < CFG.TripleMin and player:GetAttribute("M64Wing") ~= true then n = 2 end -- with the wing cap the triple jump works in place
             end
             local fwd = dirv * fVel * 0.92
-            if n == 1 then launch("Jump", CFG.JumpV, fwd, faceYaw)
+            if _M.EXACT() then
+                -- the real game: jump 42 + speed/4, double 52 + speed/4, triple 69, and every jump keeps 80% of the speed
+                local fu = fVel / _M.SPD()
+                local f8 = dirv * fVel * 0.8
+                if n == 1 then launch("Jump", (42 + 0.25 * fu) * _M.VSC(), f8, faceYaw)
+                elseif n == 2 then launch("DoubleJump", (52 + 0.25 * fu) * _M.VSC(), f8, faceYaw)
+                else launch("TripleJump", 69 * _M.VSC(), f8, faceYaw) end
+            elseif n == 1 then launch("Jump", CFG.JumpV, fwd, faceYaw)
             elseif n == 2 then launch("DoubleJump", CFG.DoubleV, fwd, faceYaw)
             else launch("TripleJump", CFG.TripleV, fwd * 1.1, faceYaw) end
         end
@@ -5352,7 +5393,7 @@ local function main(character, mode)
             end
             if speed >= CFG.DiveMinSpeed and not nearWall then
                 local d = flat(hv).Unit
-                launch("Dive", CFG.DiveV, d * math.max(speed, CFG.DiveSpeed), yawOf(d))
+                launch("Dive", CFG.DiveV, d * (_M.EXACT() and math.min(speed + 15 * _M.SPD(), 48 * _M.SPD()) or math.max(speed, CFG.DiveSpeed)), yawOf(d))
             else
                 local saved = hv
                 local vy = root.AssemblyLinearVelocity.Y
@@ -5368,13 +5409,13 @@ local function main(character, mode)
     _M.startSlideKick = function()
         eat("attack")
         if carried then throwCarried() return end
-        fVel = math.max(fVel, CFG.SlideKickSpeed)
+        fVel = math.max(fVel, _M.EXACT() and 32 * _M.SPD() or CFG.SlideKickSpeed)
         faceYaw = moveYaw
         setState("SlideKick")
         play("slide_kick", 1, 0.04)
         -- the kick dive: he hops forward, can bounce when he lands, and the low gravity of the hop fades back to normal falling
         _M.skBounces, _M.skWasAir, _M.skImpact, _M.skDown = 0, false, 0, false
-        _M.skHop = CFG.JumpV * 0.3
+        _M.skHop = _M.EXACT() and 12 * _M.VSC() or CFG.JumpV * 0.3
         local v0 = root.AssemblyLinearVelocity
         root.AssemblyLinearVelocity = Vector3.new(v0.X, _M.skHop, v0.Z)
         launchGrace = 0.12
@@ -5937,8 +5978,9 @@ local function main(character, mode)
                     end
                 end
                 if fresh("jump") and t - lastWall < 0.22 and wallNormal.Magnitude > 0 and not (state == "LongJump" and ljBack) then
-                    launch("WallKick", CFG.WallKickV, wallNormal * CFG.WallKickSpeed, yawOf(wallNormal))
-                    vy = CFG.WallKickV
+                    local wkV = _M.EXACT() and 62 * _M.VSC() or CFG.WallKickV
+                    launch("WallKick", wkV, wallNormal * (_M.EXACT() and math.max(flat(hv).Magnitude, 24 * _M.SPD()) or CFG.WallKickSpeed), yawOf(wallNormal))
+                    vy = wkV
                 end
             end
             if t > ledgeBlock and vy <= 0 and AIR[state] and not carried and state ~= "Dive" and state ~= "GPStart" and state ~= "GroundPound" and state ~= "AirBonk" and state ~= "AirKick" and not (state == "LongJump" and ljBack) then
@@ -6358,6 +6400,12 @@ local function main(character, mode)
                 local kAng = kh and math.acos(math.clamp(kh.Normal.Y, -1, 1)) or 0
                 local kd = (kh and kAng > math.rad(4)) and flat(Vector3.new(0, -1, 0) + kh.Normal * kh.Normal.Y) or Vector3.zero
                 _M.skDown = false
+                if skGround and _M.EXACT() and fresh("jump") then
+                    eat("jump") -- real game: A during the slide kick slide = forward rollout
+                    launch("Jump", 30 * _M.VSC(), dirOf(moveYaw) * fVel, moveYaw)
+                    play("spin", 1, 0.04)
+                    skGround = false
+                end
                 if skGround then
                     local fr = CFG.SlideKickFriction * (held.attack and 0.7 or 1) -- B held: a longer slide
                     if kd.Magnitude > 0.05 then
@@ -6378,10 +6426,12 @@ local function main(character, mode)
                         _M.skWasAir = false
                         local impact = -(_M.skImpact or 0)
                         _M.skImpact = 0
-                        if (_M.skBounces or 0) < 4 and fVel >= 14 and impact > 5 then
+                        local exK = _M.EXACT()
+                        if (_M.skBounces or 0) < (exK and 1 or 4) and (exK or fVel >= 14) and impact > (exK and 2 or 5) then
                             _M.skBounces = (_M.skBounces or 0) + 1
                             -- a harder landing (a long drop) = a higher bounce; he keeps his speed through it
                             local bv = math.clamp(math.max((_M.skHop or 14) * (0.55 ^ _M.skBounces), impact * 0.5), 4, CFG.JumpV * 0.9)
+                            if exK then bv = impact * 0.5 end -- real game: the vertical speed is multiplied by -0.5, once
                             local hd = dirOf(moveYaw) * fVel
                             root.AssemblyLinearVelocity = Vector3.new(hd.X, bv, hd.Z)
                             launchGrace = 0.12
@@ -6424,7 +6474,7 @@ local function main(character, mode)
                     end
                 end
                 if (_M.recoil or 0) > 0 then
-                elseif humanoid.FloorMaterial ~= Enum.Material.Air and launchGrace <= 0 and ((not held.attack and stateTime > 0.7 and not _M.skDown) or fVel < (held.attack and 1.5 or 4) or stateTime > (_M.skDown and 10 or 3)) then -- holding B = he slides until he stops (never ends in the air); down a slope he keeps sliding
+                elseif humanoid.FloorMaterial ~= Enum.Material.Air and launchGrace <= 0 and (_M.EXACT() and (fVel < 1 or stateTime > (_M.skDown and 12 or 6)) or (not _M.EXACT() and ((not held.attack and stateTime > 0.7 and not _M.skDown) or fVel < (held.attack and 1.5 or 4) or stateTime > (_M.skDown and 10 or 3)))) then -- holding B = he slides until he stops (never ends in the air); down a slope he keeps sliding
                     landAnim, landLock, landFreeze, landFriction = "crouch_from_slide_kick", 0.5, false, 50
                     setState("Land")
                     play(landAnim, 1, 0.05)
@@ -7725,12 +7775,22 @@ local function main(character, mode)
                 end
                 local asset, playback = _M.soundAsset(_M.smgPick(name))
                 if not asset then return end
+                local isVoice = _M.VOICES[name]
+                if isVoice then
+                    if SFXX.screaming and ((shared.M64Opts or {}).voiceCut or "instant") ~= "off" then -- a voice cuts the falling scream too
+                        pcall(function() SFXX.scream:Stop() end)
+                        SFXX.screaming = false
+                        SFXX.screamCut = true
+                    end
+                    if not _M.voiceCheck(name) then return end -- (only the death voice can not be cut)
+                end
                 local sound = Instance.new("Sound")
                 sound.SoundId = asset
                 sound.PlaybackSpeed = playback * _M.voicePitch(name) * (PK.smgyan and _M.SMG_VMAP[name] and 1 or (0.97 + math.random() * 0.06))
                 sound.Volume = volume or 1
                 sound.RollOffMaxDistance = 150
                 sound.Parent = root
+                if isVoice then _M.voiceNow = { name = name, snd = sound } end
                 sound:Play()
                 Debris:AddItem(sound, 4)
                 if not PK.netpeer then
@@ -9093,6 +9153,7 @@ local function main(character, mode)
                             or "R15 SM64 animations: OFF"
                     end },
                 { "Max fall speed 75", function() return opts.fallCap75 ~= false end, function() opts.fallCap75 = not (opts.fallCap75 ~= false) end, nil, function() return (opts.fallCap75 ~= false) and "Max fall speed 75 ON:  only limits how fast he FALLS (like SM64)" or "Max fall speed 75 OFF:  he keeps speeding up while falling" end },
+                { "SM64 exact moves", function() return opts.sm64Exact ~= false end, function() opts.sm64Exact = not (opts.sm64Exact ~= false) end, nil, function() return (opts.sm64Exact ~= false) and "SM64 exact moves ON:  jump / double / triple / backflip / side flip / wall kick / long jump / dive / slide kick use the real game's numbers" or "SM64 exact moves OFF  (your tuned numbers)" end },
                 { "Spawn Animation", function() return opts.spawnAnim == true end, function() opts.spawnAnim = not (opts.spawnAnim == true) end, nil, function() return (opts.spawnAnim == true) and "Spawn Animation ON:  drops in spinning and lands (only used when Pipe spawn is off)" or "Spawn Animation OFF:  Mario just appears" end },
                 { "Musics", function() return opts.music == true end, function() opts.music = not (opts.music == true); if opts.music then _M.MUS.start() else _M.MUS.stop() end end, nil, function() local M = _M.MUS; if opts.music ~= true then return "Musics (testing):  off" end return "Musics:  " .. M.tracks[M.idx][1] .. "  (" .. M.status .. ")" end, _M.MUS.blue },
                 { "  Music Track", function() return opts.music == true end, function() local M = _M.MUS; M.idx = M.idx % #M.tracks + 1; if opts.music == true then M.play() end end, function() return opts.music == true end, function() local M = _M.MUS; return "Track " .. M.idx .. "/" .. #M.tracks .. ":  " .. M.tracks[M.idx][1] .. "  (tap = next)" end, _M.MUS.blue },
@@ -9157,6 +9218,8 @@ local function main(character, mode)
                 { "UPDATE SCRIPT", function() return false end, function() shared.M64Update() end, nil, function() return "UPDATE SCRIPT" .. (shared.M64UpdStatus and ("  -  " .. shared.M64UpdStatus) or "") end, { on = Color3.fromRGB(60, 130, 240), off = Color3.fromRGB(45, 75, 140) } },
                 { "3-Point Filter (SM64)", function() return CFG.SM64Filter end, function() CFG.SM64Filter = not CFG.SM64Filter; if _M.retexture then _M.retexture() end end },
                 { "Mario Voice", function() return opts.voice end, function() opts.voice = not opts.voice end },
+                { "Voice Cut", function() return (opts.voiceCut or "instant") ~= "off" end, function() opts.voiceCut = ((opts.voiceCut or "instant") == "off") and "instant" or "off" end, nil,
+                    function() return ((opts.voiceCut or "instant") ~= "off") and "Voice Cut:  ON  (a new voice cuts the old one off right away, like the game)" or "Voice Cut:  OFF  (no cutting: voices can overlap)" end },
                 { "Show Hitbox", function() return opts.hitbox end, function() opts.hitbox = not opts.hitbox end },
                 { "Face", function() return PC.FaceLock ~= nil end, function() local lim = PC.Enabled and 8 or 5; local cur = PC.FaceLock or 0; if cur >= lim then cur = 0 else cur = cur + 1 end; PC.FaceLock = cur > 0 and cur or nil end, nil, function() local fl = PC.FaceLock; if fl and fl > 4 and not PC.Enabled then fl = nil end; return "Face: " .. FACENAMES[(fl or 0) + 1] end },
                 { "Pursuitcore mode", function() return PC.Enabled end, function() PC.Enabled = not PC.Enabled; if PC.Refresh then PC.Refresh() end end },
@@ -9602,8 +9665,8 @@ local function main(character, mode)
                 -- Indented sub-switches ("  Sky Style") follow the switch above them. Anything not listed here goes to "Other".
                 local CAT_MAP = {}
                 for cat, names in pairs({
-                        General = { "Max fall speed 75", "Spawn Animation", "Combat Mode", "Battle Music", "Ground Pound Jump", "Variable Jump Height",
-                            "Stairs Assist", "SM64 Accuracy", "Mario Voice", "Footstep Sounds", "Custom Steps", "Musics", "Room Echo (SM64)",
+                        General = { "Max fall speed 75", "Spawn Animation", "SM64 exact moves", "Combat Mode", "Battle Music", "Ground Pound Jump", "Variable Jump Height",
+                            "Stairs Assist", "SM64 Accuracy", "Mario Voice", "Voice Cut", "Footstep Sounds", "Custom Steps", "Musics", "Room Echo (SM64)",
                             "Particles", "Shadow", "Pipe spawn", "Show Hitbox", "Low model when far" },
                         Characters = { "Play as Luigi", "Play as Stant", "Play as SMGyan", "Play as The Kit", "Face", "Size", "Pursuitcore mode",
                             "Glow in the dark", "3-Point Filter (SM64)" },
@@ -10567,7 +10630,7 @@ local function main(character, mode)
                     if not grounded and vel.Y < -70 * k and not FXS.gliding and state ~= "GroundPound" and state ~= "GPStart" then
                         SFXX.fallT += dt
                         if SFXX.fallT > 0.45 then _M.fallScreamT = os.clock() end -- he is screaming now (used for the hard-landing knockback)
-                        if SFXX.fallT > 0.45 and not SFXX.screaming and opts.voice then
+                        if SFXX.fallT > 0.45 and not SFXX.screaming and not SFXX.screamCut and opts.voice then
                             SFXX.screaming = true
                             if PK.stant then
                                 _M.stantBubble(root, "Aaaaaah!", CFG.ModelHeight)
@@ -10576,12 +10639,19 @@ local function main(character, mode)
                                     local a = _M.soundAsset(_M.smgPick("scream"))
                                     if a then SFXX.scream.SoundId = a end
                                 end
-                                SFXX.scream.TimePosition = 0
-                                SFXX.scream:Play()
+                                if _M.voiceCheck("scream") then -- (cuts the voice that is still going)
+                                    _M.voiceNow = { name = "scream", snd = SFXX.scream, keep = true, onCut = function() SFXX.screaming = false; SFXX.screamCut = true end }
+                                    SFXX.scream.TimePosition = 0
+                                    SFXX.scream:Play()
+                                else
+                                    SFXX.screaming = false
+                                    SFXX.screamCut = true
+                                end
                             end
                         end
                     elseif grounded or vel.Y > -25 * k or FXS.gliding then
                         SFXX.fallT = 0
+                        SFXX.screamCut = false -- (landed: the next long fall may scream again)
                         if SFXX.screaming then SFXX.screaming = false; SFXX.scream:Stop() end
                     end
                 end
@@ -12279,6 +12349,8 @@ local function main(character, mode)
                 end
                 local soundId, playbackSpeed = _M.soundAsset(_M.smgPick(name))
                 if not soundId then return end
+                local isVoice = _M.VOICES[name]
+                if isVoice and not _M.voiceCheck(name) then return end -- (their old voice is cut, like for your own Mario)
                 local sound = Instance.new("Sound")
                 sound.Name = "M64PeerSound_" .. name
                 sound.SoundId = soundId
@@ -12288,6 +12360,7 @@ local function main(character, mode)
                 sound.RollOffMode = Enum.RollOffMode.Inverse
                 sound.PlaybackSpeed = playbackSpeed * _M.voicePitch(name)
                 sound.Parent = root
+                if isVoice then _M.voiceNow = { name = name, snd = sound } end
                 sound:Play()
                 Debris:AddItem(sound, 5)
             end
