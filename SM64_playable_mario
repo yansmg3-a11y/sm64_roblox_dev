@@ -1,4 +1,4 @@
-shared.M64Build = "20261207-44" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261207-45" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2386,7 +2386,7 @@ _M.NOAH = {
                 sa.ColorMapContent = Content.fromObject(glowImg)
                 pcall(function() sa.EmissiveMaskContent = Content.fromObject(maskImg) end)
                 pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
-                pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 0.3 end)
+                pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
                 sa.Parent = ov
                 local w = Instance.new("Weld")
                 w.Part0 = headPart; w.Part1 = ov; w.C0 = CFrame.new(); w.Parent = ov
@@ -2498,7 +2498,7 @@ _M.NOAH = {
                 if not lowFace then return end
                 local mp = lowFace.part
                 local show = isLow and mp.Parent ~= nil and mp.Transparency < 0.5 and shared.M64Glow ~= false and os.clock() - (lowFace.born or 0) > 0.5 -- (stays hidden for a moment while its picture loads, a half-loaded glow picture draws solid black)
-                lowFace.ov.Transparency = show and 0 or 1
+                lowFace.ov.Transparency = show and (tonumber(shared.M64LitLayer) or 0.01) or 1
                 if isLow then
                     local okI, idx = pcall(function() return _M.lowEyeIdx and _M.lowEyeIdx() end)
                     local nm = ({ "eyes_open", "eyes_side", "eyes_happy", "eyes_open" })[(okI and idx) or 0] or "eyes_open"
@@ -2852,7 +2852,7 @@ _M.NOAH = {
                     sa.ColorMapContent = FULL and Content.fromObject(srcImg) or glowContent
                     pcall(function() if mask then sa.EmissiveMaskContent = mask end end)
                     pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
-                    pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 0.3 end)
+                    pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
                     sa.Parent = ov
                 end
             end
@@ -2901,7 +2901,7 @@ _M.NOAH = {
                                 c.mp.TextureContent = Content.fromObject(srcImg); obj = srcImg
                             end
                             local same = (obj == srcImg) or (dispImg ~= nil and obj == dispImg)
-                            c.ov.Transparency = (((c.mp.Transparency > 0.5) or not same) or not glowOn) and 1 or 0
+                            c.ov.Transparency = (((c.mp.Transparency > 0.5) or not same) or not glowOn) and 1 or (tonumber(shared.M64LitLayer) or 0.01) -- glow layer see-through amount (0 = solid)
                         end
                     end)
                     task.wait(0.1)
@@ -2989,7 +2989,7 @@ _M.NOAH = {
                                     end
                                     pcall(function() sa.EmissiveMaskContent = SM.mask end)
                                     pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
-                                    pcall(function() sa.EmissiveStrength = (shared.M64Glow == false) and 0 or (tonumber(shared.M64LitGlow) or 0.3) end)
+                                    pcall(function() sa.EmissiveStrength = (shared.M64Glow == false) and 0 or (tonumber(shared.M64LitGlow) or 1) end)
                                     pcall(function() ep.CastShadow = false end)
                                     SM.faceSA[#SM.faceSA + 1] = sa
                                     sa.Parent = ep
@@ -3901,10 +3901,10 @@ _M.NOAH = {
             end
             if mask then pcall(function() o.EmissiveMaskContent = mask end) end
             pcall(function() o.EmissiveTint = Color3.new(1, 1, 1) end)
-            pcall(function() o.EmissiveStrength = (shared.M64Glow == false) and 0 or (tonumber(shared.M64LitGlow) or 0.3) end)
+            pcall(function() o.EmissiveStrength = (shared.M64Glow == false) and 0 or (tonumber(shared.M64LitGlow) or 1) end)
         end
         shared.M64LitApply = function() -- menu toggle "Glow in the dark": on = glow, off = original textures
-            local st = (shared.M64Glow == false) and 0 or (tonumber(shared.M64LitGlow) or 0.3)
+            local st = (shared.M64Glow == false) and 0 or (tonumber(shared.M64LitGlow) or 1)
             for sa in pairs(layers) do pcall(function() sa.EmissiveStrength = st end) end
             for _, sa in ipairs((_M.SMG and _M.SMG.faceSA) or {}) do pcall(function() sa.EmissiveStrength = st end) end
         end
