@@ -1,4 +1,4 @@
-shared.M64Build = "20261207-48" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261208-49" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -4741,6 +4741,228 @@ _M.NOAH = {
         end)
         if not okSC then warn("[Mario64] SM64 camera failed: " .. tostring(errSC)) end
     end
+    do -- SIGNS (SM64): stand in front of a sign MODEL (any model / part with "sign" in its name that has a text on it) and press B:
+       -- the camera comes in close behind Mario's head and a text box opens at the top left (typewriter text, bouncing arrow). Any button closes it.
+        local okSG, errSG = pcall(function()
+            local Players = game:GetService("Players")
+            local TweenService = game:GetService("TweenService")
+            local SG = { signs = {}, reading = false, gui = nil, label = nil, arrow = nil, tok = 0, camK = 0, cam0 = nil, sign = nil, dir = Vector3.new(0, 0, -1), openAt = 0, full = false, prevBlock = false, prevType = nil, near = nil }
+            local function MH() return CFG.ModelHeight or 5 end
+            local function isSignName(n)
+                n = n:lower()
+                return n:find("sign") ~= nil and n:find("signal") == nil and n:find("design") == nil and n:find("assign") == nil and n:find("signature") == nil and n:find("resign") == nil
+            end
+            local function ours(i) return i:IsDescendantOf(character) or (i.Name:sub(1, 3) == "M64") end
+            local function consider(i)
+                if not (i:IsA("Model") or i:IsA("BasePart")) or not isSignName(i.Name) or ours(i) then return end
+                if i:IsA("BasePart") and i.Parent and i.Parent:IsA("Model") and isSignName(i.Parent.Name) then return end -- the model counts, not its pieces
+                SG.signs[i] = true
+            end
+            task.spawn(function()
+                local n = 0
+                for _, i in ipairs(workspace:GetDescendants()) do
+                    pcall(consider, i)
+                    n += 1
+                    if n % 400 == 0 then task.wait() end
+                end
+            end)
+            _M.sgConns = _M.sgConns or {}
+            _M.sgConns[#_M.sgConns + 1] = workspace.DescendantAdded:Connect(function(i) pcall(consider, i) end)
+            local function textOf(inst)
+                local parts = {}
+                for _, k in ipairs({ "Text", "Message", "Dialog", "Dialogue", "SignText" }) do
+                    local a = inst:GetAttribute(k)
+                    if type(a) == "string" and a ~= "" then parts[#parts + 1] = a end
+                end
+                for _, d in ipairs(inst:GetDescendants()) do
+                    if d:IsA("StringValue") and (d.Name == "Text" or d.Name == "Message" or d.Name == "Dialog" or d.Name == "Dialogue") and d.Value ~= "" then
+                        parts[#parts + 1] = d.Value
+                    elseif (d:IsA("TextLabel") or d:IsA("TextBox") or d:IsA("TextButton")) and d.Text ~= "" and not ours(d) then
+                        parts[#parts + 1] = d.Text
+                    end
+                end
+                if inst:IsA("BasePart") then -- a lone part: its own gui
+                    for _, d in ipairs(inst:GetChildren()) do
+                        if d:IsA("SurfaceGui") or d:IsA("BillboardGui") then
+                            for _, t in ipairs(d:GetDescendants()) do
+                                if t:IsA("TextLabel") and t.Text ~= "" then parts[#parts + 1] = t.Text end
+                            end
+                        end
+                    end
+                end
+                local s = table.concat(parts, "\n")
+                s = s:gsub("<[^>]->", "")
+                if #s:gsub("%s", "") == 0 then return nil end
+                return s
+            end
+            local function pivot(inst) local ok, p = pcall(function() return inst:GetPivot().Position end) return ok and p or nil end
+            -- which sign is Mario facing right now
+            local acc = 0
+            local function findNear()
+                local h = MH()
+                local mp = root.Position
+                local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+                local best, bd = nil, h * 1.7
+                for inst in pairs(SG.signs) do
+                    if not inst.Parent then SG.signs[inst] = nil
+                    else
+                        local p = pivot(inst)
+                        if p then
+                            local d = Vector3.new(p.X - mp.X, 0, p.Z - mp.Z)
+                            if d.Magnitude < bd and math.abs(p.Y - mp.Y) < h * 1.6 and d.Magnitude > 0.05 and look.Magnitude > 0.05 and look.Unit:Dot(d.Unit) > 0.4 then
+                                best, bd = inst, d.Magnitude
+                            end
+                        end
+                    end
+                end
+                SG.near = best
+            end
+            _M.sgConns[#_M.sgConns + 1] = RunService.Heartbeat:Connect(function(dt)
+                if SG.reading then return end
+                acc += dt
+                if acc < 0.2 then return end
+                acc = 0
+                pcall(findNear)
+            end)
+            local function build()
+                if SG.gui and SG.gui.Parent then return end
+                local g = Instance.new("ScreenGui")
+                g.Name = "M64SignText"; g.ResetOnSpawn = false; g.IgnoreGuiInset = true; g.DisplayOrder = 120
+                pcall(function() g.ScreenInsets = Enum.ScreenInsets.None end)
+                local f = Instance.new("Frame")
+                f.Name = "Box"; f.AnchorPoint = Vector2.new(0, 0); f.Position = UDim2.new(0.035, 0, 0.07, 0); f.Size = UDim2.new(0.34, 0, 0, 120)
+                f.AutomaticSize = Enum.AutomaticSize.Y
+                f.BackgroundColor3 = Color3.fromRGB(235, 235, 235); f.BackgroundTransparency = 0.38; f.BorderSizePixel = 0
+                local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 5); c.Parent = f
+                local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 12); pad.PaddingRight = UDim.new(0, 12); pad.PaddingTop = UDim.new(0, 8); pad.PaddingBottom = UDim.new(0, 18); pad.Parent = f
+                local lim = Instance.new("UISizeConstraint"); lim.MinSize = Vector2.new(220, 90); lim.MaxSize = Vector2.new(520, 400); lim.Parent = f
+                local t = Instance.new("TextLabel")
+                t.Name = "Text"; t.BackgroundTransparency = 1; t.Size = UDim2.new(1, 0, 0, 0); t.AutomaticSize = Enum.AutomaticSize.Y
+                t.TextXAlignment = Enum.TextXAlignment.Left; t.TextYAlignment = Enum.TextYAlignment.Top; t.TextWrapped = true
+                t.Font = Enum.Font.Fondamento; t.TextSize = 21; t.TextColor3 = Color3.fromRGB(35, 35, 35); t.RichText = false; t.Text = ""
+                t.Parent = f
+                local a = Instance.new("TextLabel")
+                a.Name = "Arrow"; a.BackgroundTransparency = 1; a.AnchorPoint = Vector2.new(1, 1); a.Position = UDim2.new(1, -6, 1, -2); a.Size = UDim2.fromOffset(18, 16)
+                a.Font = Enum.Font.GothamBold; a.Text = "▼"; a.TextSize = 14; a.TextColor3 = Color3.fromRGB(255, 255, 255); a.Visible = false
+                a.Parent = f
+                f.Parent = g
+                g.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+                SG.gui, SG.label, SG.arrow, SG.box = g, t, a, f
+            end
+            local function camStep(dt)
+                local cam = workspace.CurrentCamera
+                if not cam then return end
+                local want = SG.reading and 1 or 0
+                SG.camK += (want - SG.camK) * (1 - math.exp(-dt * 6))
+                if SG.camK < 0.002 and not SG.reading then
+                    SG.camK = 0
+                    pcall(function() RunService:UnbindFromRenderStep("M64SignCam") end)
+                    if shared.M64Sm64Cam ~= true and shared.M64FreeCam ~= true then
+                        cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = humanoid
+                    end
+                    if SG.prevFov then cam.FieldOfView = SG.prevFov end
+                    return
+                end
+                if cam.CameraType ~= Enum.CameraType.Scriptable then cam.CameraType = Enum.CameraType.Scriptable end
+                local h = MH()
+                local mp = root.Position
+                local sp = SG.sign and pivot(SG.sign) or (mp + SG.dir * h)
+                local fwd = Vector3.new(sp.X - mp.X, 0, sp.Z - mp.Z)
+                fwd = fwd.Magnitude > 0.05 and fwd.Unit or SG.dir
+                local head = mp + Vector3.new(0, h * 0.3, 0)
+                local goalPos = head - fwd * h * 0.9 + Vector3.new(0, h * 0.5, 0)
+                local goal = CFrame.lookAt(goalPos, sp + Vector3.new(0, h * 0.05, 0))
+                local k = SG.camK * SG.camK * (3 - 2 * SG.camK)
+                cam.CFrame = (SG.cam0 or cam.CFrame):Lerp(goal, k)
+                cam.FieldOfView = (SG.prevFov or 70) + (62 - (SG.prevFov or 70)) * k
+            end
+            local function close()
+                if not SG.reading then return end
+                SG.reading = false
+                SG.tok += 1
+                _M.menuBlock = SG.prevBlock
+                if SG.gui then SG.gui.Enabled = false end
+            end
+            local function open(sign, txt)
+                build()
+                SG.sign, SG.reading, SG.full = sign, true, false
+                SG.openAt = os.clock()
+                SG.tok += 1
+                local my = SG.tok
+                SG.prevBlock = _M.menuBlock == true
+                _M.menuBlock = true
+                pcall(function() humanoid:Move(Vector3.zero, false) end)
+                local cam = workspace.CurrentCamera
+                if cam then
+                    SG.cam0 = cam.CFrame
+                    if cam.CameraType ~= Enum.CameraType.Scriptable then SG.prevType = cam.CameraType end
+                    if SG.camK < 0.01 then SG.prevFov = cam.FieldOfView end
+                end
+                SG.camK = math.max(SG.camK, 0.0001)
+                pcall(function() RunService:UnbindFromRenderStep("M64SignCam") end)
+                RunService:BindToRenderStep("M64SignCam", Enum.RenderPriority.Camera.Value + 5, function(dt) pcall(camStep, dt) end)
+                SG.gui.Enabled = true
+                SG.label.Text = txt
+                SG.label.MaxVisibleGraphemes = 0
+                SG.arrow.Visible = false
+                task.spawn(function() -- typewriter
+                    local n = utf8.len(txt) or #txt
+                    for i = 1, n do
+                        if SG.tok ~= my or not SG.reading then return end
+                        SG.label.MaxVisibleGraphemes = i
+                        task.wait(0.028)
+                    end
+                    if SG.tok == my and SG.reading then SG.label.MaxVisibleGraphemes = -1; SG.full = true; SG.arrow.Visible = true end
+                end)
+                task.spawn(function() -- the little arrow bobs
+                    while SG.tok == my and SG.reading do
+                        if SG.arrow then SG.arrow.Position = UDim2.new(1, -6, 1, (math.floor(os.clock() * 3) % 2 == 0) and -2 or 1) end
+                        task.wait(0.15)
+                    end
+                end)
+            end
+            -- called from startAttack (B): true = this press was used to read a sign
+            _M.signTry = function(setFace)
+                if SG.reading then return true end
+                if humanoid.Health <= 0 or humanoid.FloorMaterial == Enum.Material.Air then return false end
+                pcall(findNear)
+                local s = SG.near
+                if not s or not s.Parent then return false end
+                local txt = textOf(s)
+                if not txt then return false end
+                local p, mp = pivot(s), root.Position
+                if p then
+                    local d = Vector3.new(p.X - mp.X, 0, p.Z - mp.Z)
+                    if d.Magnitude > 0.05 then
+                        SG.dir = d.Unit
+                        if setFace then setFace(math.atan2(-d.X, -d.Z)) end
+                    end
+                end
+                open(s, txt)
+                return true
+            end
+            _M.sgConns[#_M.sgConns + 1] = UIS.InputBegan:Connect(function(input)
+                if not SG.reading or os.clock() - SG.openAt < 0.3 then return end
+                local k, t = input.KeyCode, input.UserInputType
+                local press = t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch
+                    or k == Enum.KeyCode.Return or k == Enum.KeyCode.E or k == Enum.KeyCode.F or k == Enum.KeyCode.Q or k == Enum.KeyCode.Space
+                    or k == Enum.KeyCode.ButtonA or k == Enum.KeyCode.ButtonB or k == Enum.KeyCode.ButtonX or k == Enum.KeyCode.ButtonY
+                if not press then return end
+                if not SG.full then
+                    SG.tok += 1; SG.full = true
+                    if SG.label then SG.label.MaxVisibleGraphemes = -1 end
+                    if SG.arrow then SG.arrow.Visible = true end
+                    SG.openAt = os.clock() - 0.15
+                else
+                    close()
+                end
+            end)
+            _M.sgConns[#_M.sgConns + 1] = RunService.Heartbeat:Connect(function()
+                if SG.reading and (humanoid.Health <= 0 or not root.Parent) then close() end
+            end)
+        end)
+        if not okSG then warn("[Mario64] sign text box failed: " .. tostring(errSG)) end
+    end
     local function getMove()
         local ts = _M.touchStick
         local mv = ts and Vector3.new(ts.X, 0, ts.Y) or _M.controls:GetMoveVector()
@@ -5492,6 +5714,7 @@ _M.NOAH = {
     end
     local function startAttack()
         eat("attack")
+        if _M.signTry and _M.signTry(function(y) faceYaw = y; moveYaw = y end) then return end -- facing a sign: B reads it
         if carried then throwCarried() return end
         -- a dive (in the air, fast enough) or a slide kick (running fast) always wins, also with an item in the hand
         local canMove = (state == "Walk" and fVel >= CFG.SlideKickMin and held.crouch)
@@ -6762,6 +6985,10 @@ _M.NOAH = {
                 overlapParams.FilterDescendantsInstances = g
             end
             if opts.lakitu == nil then opts.lakitu = true end
+            -- defaults like the real game: 4:3 picture with the SM64 side bars; no extra lighting and no 2D sky unless you turn them on
+            if opts.sideBars == nil then opts.sideBars = "43" end
+            if opts.sideBarsSM64 == nil then opts.sideBarsSM64 = true end
+            if opts.sky2d == nil then opts.sky2d = false end
             if not PK.netpeer then
                 task.spawn(function()
                     local okL, errL = pcall(shared.M64LakituStart, fxFolder, CFG, _M, fxTrack, opts)
@@ -8793,7 +9020,7 @@ _M.NOAH = {
             local Lighting_ = game:GetService("Lighting")
             local LS = shared.M64Light
             if not LS then
-                LS = { on = true, saved = nil, fx = {}, sunSaved = {}, sunDummy = nil, cc = nil, solveClock = nil, solveLat = nil, check = 0 }
+                LS = { on = false, saved = nil, fx = {}, sunSaved = {}, sunDummy = nil, cc = nil, solveClock = nil, solveLat = nil, check = 0 }
                 shared.M64Light = LS
             end
             local LIGHT = {
