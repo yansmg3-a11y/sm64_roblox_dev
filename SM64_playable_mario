@@ -1,4 +1,4 @@
-shared.M64Build = "20261207-45" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261207-46" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -4773,7 +4773,7 @@ _M.NOAH = {
         GPStart = "start_ground_pound", GroundPound = "ground_pound", AirBonk = "backward_air_kb", LavaBoost = "lava_boost", Fly = "flying",
     }
     _M.FIT = { Backflip = true, TripleJump = true, SideFlip = true, LongJump = true }
-    _M.KEEP_FACE = { LavaBoost = true, Backflip = true, GPStart = true, GroundPound = true, SideFlip = true, AirBonk = true }
+    _M.KEEP_FACE = { LavaBoost = true, Backflip = true, GPStart = true, GroundPound = true, SideFlip = true, AirBonk = true, AirKick = true }
     _M.NO_STEER = { LongJump = true, Dive = true, GPStart = true, GroundPound = true, AirBonk = true, LavaBoost = true, TripleJump = false }
     local state, stateTime = "Idle", 0
     local hitSet = {}
@@ -6102,6 +6102,8 @@ _M.NOAH = {
                         -- SM64 "bounced off": a jump / jump kick that hits a wall pops a few stars and Mario is knocked back off it (like the punch recoil), he keeps facing the wall
                         hv = wallNormal * (_M.EXACT() and 16 * _M.SPD() or 13)
                         _M.wallBounceLast, _M.wallBounceUntil = t, os.clock() + 0.3
+                        _M.wallBounceKeepUntil = os.clock() + 0.8 -- he keeps FACING the wall while he flies back off it
+                        faceYaw = yawOf(-wallNormal)
                         _M.wallBouncePos = hit.Position
                         _M.wallBounceSeq = (_M.wallBounceSeq or 0) + 1
                     else
@@ -6119,7 +6121,7 @@ _M.NOAH = {
                 if vy < 0 and notAway and tryLedge() then vy = 0 end
             end
             local hs2 = flat(hv)
-            if not _M.KEEP_FACE[state] and state ~= "LongJump" and hs2.Magnitude > 2 and diveCancelT <= 0 then
+            if not _M.KEEP_FACE[state] and state ~= "LongJump" and hs2.Magnitude > 2 and diveCancelT <= 0 and os.clock() >= (_M.wallBounceKeepUntil or 0) then
                 local d = angDiff(faceYaw, yawOf(hs2))
                 faceYaw += math.clamp(d, -math.rad(720) * dt, math.rad(720) * dt)
             end
@@ -6467,7 +6469,9 @@ _M.NOAH = {
                 if (_M.recoil or 0) > 0 then -- hit a wall: slides backwards for a moment
                     _M.recoil -= dt
                     fVel = 0
-                    groundDrive((_M.recoilV or 14) * math.clamp(_M.recoil / 0.28, 0, 1), faceYaw + PI)
+                    local rd = _M.recoilDir or dirOf(faceYaw + PI) -- always straight back off the wall (one direction), facing the wall
+                    faceYaw = yawOf(-rd)
+                    groundDrive((_M.recoilV or 14) * math.clamp(_M.recoil / 0.28, 0, 1), yawOf(rd))
                 else
                     groundDrive(fVel, faceYaw)
                 end
@@ -6480,6 +6484,7 @@ _M.NOAH = {
                     if wh and flat(wh.Normal).Magnitude > 0.1 and dirOf(faceYaw):Dot(-flat(wh.Normal).Unit) > 0.5 then
                         _M.recoilAt = os.clock()
                         _M.recoil, _M.recoilV = 0.28, 14
+                        _M.recoilDir = flat(wh.Normal).Unit
                         _M.wallBouncePos = wh.Position -- same as a jump hitting a wall: little stars at the spot
                         _M.wallBounceSeq = (_M.wallBounceSeq or 0) + 1
                     end
