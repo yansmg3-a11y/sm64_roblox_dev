@@ -1,4 +1,4 @@
-shared.M64Build = "20261208-51" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261208-53" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -4045,7 +4045,7 @@ _M.NOAH = {
                 g.ResetOnSpawn = false; g.IgnoreGuiInset = true
                 pcall(function() g.ScreenInsets = Enum.ScreenInsets.None end)
             end
-            low.Name = "MarioControls"; low.DisplayOrder = ((shared.M64Opts or {}).gameUiOver ~= false) and -50 or 0 -- the game's own UI is drawn over these
+            low.Name = "MarioControls"; low.DisplayOrder = 11 -- the game's own UI is drawn over these
             top.Name = "MarioControlsTop"; top.DisplayOrder = 65 -- JUMP and CROUCH / POUND stay on top
             low.Parent = pg; top.Parent = pg
             -- Roblox's jump arrow is only made see-through (never hidden: that would also hide game buttons placed on it)
@@ -4100,7 +4100,7 @@ _M.NOAH = {
         gui.ResetOnSpawn = false
         gui.IgnoreGuiInset = true
         pcall(function() gui.ScreenInsets = Enum.ScreenInsets.None end) -- use the whole screen, notch included, so every button keeps its place
-        gui.DisplayOrder = ((shared.M64Opts or {}).gameUiOver ~= false) and -50 or 0 -- the game's own UI is drawn OVER the SM64 buttons ...
+        gui.DisplayOrder = 11 -- the game's own UI is drawn OVER the SM64 buttons ...
         gui.Parent = pg
         -- ... except A and Z: they live in their own layer that stays on top of the game's UI
         _M.ctlTop = Instance.new("ScreenGui")
@@ -4618,7 +4618,13 @@ _M.NOAH = {
                 -- CORNERS / WALLS / CEILINGS (like a small room in the game): several rays go from Mario to the camera (middle, left, right, above,
                 -- below). The nearest hit decides how close the camera has to come. It slides IN along the floor keeping its height (so it looks
                 -- down more in a tight corner), and it can never go through a wall, the ceiling or the floor.
-                rayP.FilterDescendantsInstances = { character }
+                do -- other players (and their accessories) must never block the camera: before, in multiplayer the rays hit them and pulled the camera onto the other player
+                    local ign = { character }
+                    for _, pl in ipairs(game:GetService("Players"):GetPlayers()) do
+                        if pl.Character and pl.Character ~= character then ign[#ign + 1] = pl.Character end
+                    end
+                    rayP.FilterDescendantsInstances = ign
+                end
                 local want = SC.pos
                 local fullV = SC.pos - f
                 local L = fullV.Magnitude
@@ -4737,6 +4743,7 @@ _M.NOAH = {
             con(character.AncestryChanged, function(_, parent) if parent == nil then destroy() end end)
             local prevKill = PK.fxKill
             PK.fxKill = function() if prevKill then pcall(prevKill) end destroy() end
+            if shared.M64Sm64Cam == nil then shared.M64Sm64Cam = true end -- SM64 Camera always starts on
             if shared.M64Sm64Cam == true then setOn(true) end
         end)
         if not okSC then warn("[Mario64] SM64 camera failed: " .. tostring(errSC)) end
@@ -6987,8 +6994,8 @@ _M.NOAH = {
             end
             if opts.lakitu == nil then opts.lakitu = true end
             -- defaults like the real game: 4:3 picture with the SM64 side bars; no extra lighting and no 2D sky unless you turn them on
-            if opts.sideBars == nil then opts.sideBars = "43" end
-            if opts.sideBarsSM64 == nil then opts.sideBarsSM64 = true end
+            opts.sideBars = "43" -- always on: the 4:3 black bars
+            opts.sideBarsSM64 = true -- always on: the SM64 bars
             if opts.sky2d == nil then opts.sky2d = false end
             if not PK.netpeer then
                 task.spawn(function()
@@ -7578,7 +7585,7 @@ _M.NOAH = {
                         if not BARS.gui or not BARS.gui.Parent then
                             local g = Instance.new("ScreenGui")
                             g.Name = "M64SideBars"; g.ResetOnSpawn = false; g.IgnoreGuiInset = true
-                            g.DisplayOrder = -60 -- under the SM64 touch buttons and the game's own UI
+                            g.DisplayOrder = 10 -- OVER the Roblox game's own UI (the power meter / HUD / touch buttons are above the bars)
                             pcall(function() g.ScreenInsets = Enum.ScreenInsets.None end)
                             g.Parent = PlayerGui
                             local function bar(isLeft)
