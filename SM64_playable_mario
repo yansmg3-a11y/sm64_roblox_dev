@@ -1,4 +1,4 @@
-shared.M64Build = "20261207-42" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261207-44" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -6031,7 +6031,7 @@ _M.NOAH = {
                 hv = Vector3.zero
                 vy = sm64Gravity() and -(50 * 30 * CFG.ModelHeight / 160) or -CFG.GPSpeed
             else
-                if not _M.NO_STEER[state] and diveCancelT <= 0 then
+                if not _M.NO_STEER[state] and diveCancelT <= 0 and os.clock() >= (_M.wallBounceUntil or 0) then
                     if wantYaw then
                         hv += move * CFG.AirAccel * mag * dt
                         local s = hv.Magnitude
@@ -6098,7 +6098,13 @@ _M.NOAH = {
                         vy = 0
                         setState("AirBonk")
                         play("backward_air_kb", 1.5, 0.03)
-                    else -- (a jump kick into a wall no longer bounces him back: he stops against it and slides along it, like a normal jump)
+                    elseif (state == "Jump" or state == "DoubleJump" or state == "AirKick" or state == "Fall") and hs.Magnitude > 3 and t - (_M.wallBounceLast or -9) > 0.5 then
+                        -- SM64 "bounced off": a jump / jump kick that hits a wall pops a few stars and Mario is knocked back off it (like the punch recoil), he keeps facing the wall
+                        hv = wallNormal * (_M.EXACT() and 16 * _M.SPD() or 13)
+                        _M.wallBounceLast, _M.wallBounceUntil = t, os.clock() + 0.3
+                        _M.wallBouncePos = hit.Position
+                        _M.wallBounceSeq = (_M.wallBounceSeq or 0) + 1
+                    else
                         hv = hs - hs:Dot(wallNormal) * wallNormal
                     end
                 end
@@ -6472,7 +6478,10 @@ _M.NOAH = {
                 do -- punching or kicking a wall: he goes backwards for a bit (no bonk, the attack animation keeps playing)
                     local wh = stateTime > 0.05 and os.clock() - (_M.recoilAt or -9) > 0.6 and wallRay(dirOf(faceYaw), 2.6)
                     if wh and flat(wh.Normal).Magnitude > 0.1 and dirOf(faceYaw):Dot(-flat(wh.Normal).Unit) > 0.5 then
-                        _M.recoilAt = os.clock() -- (SM64: punching / kicking a wall does NOT push Mario back, so no recoil is set any more)
+                        _M.recoilAt = os.clock()
+                        _M.recoil, _M.recoilV = 0.28, 14
+                        _M.wallBouncePos = wh.Position -- same as a jump hitting a wall: little stars at the spot
+                        _M.wallBounceSeq = (_M.wallBounceSeq or 0) + 1
                     end
                 end
                 if stateTime > 0.1 and fresh("attack") then
@@ -10694,6 +10703,10 @@ _M.NOAH = {
                 -- now every new kick counts, and its sound + voice plays again
                 local reEntered = _M.stateSeq ~= lastSfxSeq and (state == "WallKick" or state == "AirKick")
                 lastSfxSeq = _M.stateSeq
+                if _M.wallBounceSeq ~= _M.wallBounceSeen then -- jump / jump kick bounced off a wall: little stars at the spot
+                    _M.wallBounceSeen = _M.wallBounceSeq
+                    if _M.wallBouncePos then pcall(stars, _M.wallBouncePos, 5, 6, 0.7) end
+                end
                 if state ~= lastSfxState or reEntered then
                     lastSfxState = state
                     if state == "Bonk" or state == "AirBonk" then -- bonk: a few stars pop out at the spot where he hit
