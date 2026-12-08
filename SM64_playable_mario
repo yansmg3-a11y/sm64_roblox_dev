@@ -1,4 +1,4 @@
-shared.M64Build = "20261208-49" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261208-51" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -1612,7 +1612,7 @@ _M.NOAH = {
         TripleMin = 18, -- speed needed for a triple jump (was 24: he lost speed while landing, so the 3rd jump came out as a double)
         ChainWindow = 0.42, -- seconds after landing in which the next jump chains (was 0.28)
         DiveSpeed = 42, DiveV = 10, DiveMinSpeed = 26,
-        DiveHopV = 32, DiveHopSpeed = 30,
+        DiveHopV = 22, DiveHopSpeed = 30,
         GPHover = 0.25, GPSpeed = 130,
         PoundJumpWindow = 0.4,
         PunchLunge = 7,
@@ -6232,17 +6232,18 @@ _M.NOAH = {
             if fresh("attack") then startAttack() end
             -- a dive cancel needs a NEW jump press: a jump that is still held (or was used to start the dive) must not cancel it
             if state ~= "Dive" then _M.diveArm = nil
-            elseif stateTime < 0.05 or _M.diveArm == nil then _M.diveArm = not jumpHeld()
+            elseif stateTime < 0.03 or _M.diveArm == nil then _M.diveArm = not jumpHeld()
             elseif not _M.diveArm and not jumpHeld() then _M.diveArm = true end
-            local nearFloor = workspace:Raycast(root.Position, Vector3.new(0, -(feetOffset() + 2.5), 0), rayParams) ~= nil
+            local nearFloor = workspace:Raycast(root.Position, Vector3.new(0, -(feetOffset() + 0.9), 0), rayParams) ~= nil -- (only blocks the cancel right at the floor: the dive is short, a bigger margin made most cancels fail)
             -- the rollout only happens in the AIR and only from a jump click made while diving (a press that is still held, an old one, or one close to the floor does nothing: on the floor the belly slide has its own single move)
-            if state == "Dive" and _M.diveArm and not nearFloor and fresh("jump", 0.12) and stateTime > 0.15 then
+            if state == "Dive" and _M.diveArm and not nearFloor and fresh("jump", 0.25) and stateTime > 0.08 then
                 eat("jump")
                 -- dive cancel = the same forward rollout as the slide kick's A: he keeps his facing and speed, hops forward with the spin animation
                 local rollSp = math.max(flat(hv).Magnitude, 6)
-                launch("Jump", _M.EXACT() and 30 * _M.VSC() or CFG.JumpV * 0.7, dirOf(faceYaw) * rollSp, faceYaw)
+                launch("Fall", math.min(root.AssemblyLinearVelocity.Y, -4), dirOf(faceYaw) * rollSp, faceYaw) -- no upward boost: the cancel only drops him out of the dive (it used to launch him up like a jump)
                 bodyPitch = 0 -- drop the dive tilt at once
                 play("spin", 1, 0.04) -- SM64 spinning animation (0x70)
+                diveSpinT = 0.45 -- then back to the normal fall pose
             end
             vy = state == "GPStart" and 0 or root.AssemblyLinearVelocity.Y
             if state == "GPStart" then
