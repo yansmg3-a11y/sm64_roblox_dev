@@ -1,4 +1,4 @@
-shared.M64Build = "20261207-46" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261207-47" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -6013,12 +6013,11 @@ _M.NOAH = {
             elseif not _M.diveArm and not jumpHeld() then _M.diveArm = true end
             if state == "Dive" and _M.diveArm and fresh("jump", 0.3) and stateTime > 0.1 then
                 eat("jump")
-                -- clean dive cancel: keep facing + momentum, stand back up smoothly (no snap-turn)
-                diveCancelT, diveCancelYaw = 0.5, faceYaw
-                setState("Fall")
+                -- dive cancel = the same forward rollout as the slide kick's A: he keeps his facing and speed, hops forward with the spin animation
+                local rollSp = math.max(flat(hv).Magnitude, 6)
+                launch("Jump", _M.EXACT() and 30 * _M.VSC() or CFG.JumpV * 0.7, dirOf(faceYaw) * rollSp, faceYaw)
                 bodyPitch = 0 -- drop the dive tilt at once
-                diveSpinT = 0.4
-                play("spin", 1, 0.04) -- SM64 spinning animation (0x70) on a dive cancel
+                play("spin", 1, 0.04) -- SM64 spinning animation (0x70)
             end
             vy = state == "GPStart" and 0 or root.AssemblyLinearVelocity.Y
             if state == "GPStart" then
@@ -6098,14 +6097,15 @@ _M.NOAH = {
                         vy = 0
                         setState("AirBonk")
                         play("backward_air_kb", 1.5, 0.03)
-                    elseif (state == "Jump" or state == "DoubleJump" or state == "AirKick" or state == "Fall") and hs.Magnitude > 3 and t - (_M.wallBounceLast or -9) > 0.5 then
-                        -- SM64 "bounced off": a jump / jump kick that hits a wall pops a few stars and Mario is knocked back off it (like the punch recoil), he keeps facing the wall
+                    elseif (state == "Jump" or state == "DoubleJump" or state == "AirKick" or state == "Fall") and airTime > 0.1 and hs:Dot(-wallNormal) > 9 and t - (_M.wallBounceLast or -9) > 0.5 then
+                        -- run INTO a wall while jumping (fast enough, really in the air): the knockback fall animation + stars, he is thrown back off the wall facing it.
+                        -- (walking / running up to a wall on the floor, or brushing past one slowly, does nothing)
                         hv = wallNormal * (_M.EXACT() and 16 * _M.SPD() or 13)
-                        _M.wallBounceLast, _M.wallBounceUntil = t, os.clock() + 0.3
-                        _M.wallBounceKeepUntil = os.clock() + 0.8 -- he keeps FACING the wall while he flies back off it
+                        vy = math.min(vy, 0)
+                        _M.wallBounceLast = t
                         faceYaw = yawOf(-wallNormal)
-                        _M.wallBouncePos = hit.Position
-                        _M.wallBounceSeq = (_M.wallBounceSeq or 0) + 1
+                        setState("AirBonk")
+                        play("backward_air_kb", 1.5, 0.03)
                     else
                         hv = hs - hs:Dot(wallNormal) * wallNormal
                     end
