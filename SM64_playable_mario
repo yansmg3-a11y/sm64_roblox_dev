@@ -1,4 +1,4 @@
-shared.M64Build = "20261207-47" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261207-48" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -6011,7 +6011,9 @@ _M.NOAH = {
             if state ~= "Dive" then _M.diveArm = nil
             elseif stateTime < 0.05 or _M.diveArm == nil then _M.diveArm = not jumpHeld()
             elseif not _M.diveArm and not jumpHeld() then _M.diveArm = true end
-            if state == "Dive" and _M.diveArm and fresh("jump", 0.3) and stateTime > 0.1 then
+            local nearFloor = workspace:Raycast(root.Position, Vector3.new(0, -(feetOffset() + 2.5), 0), rayParams) ~= nil
+            -- the rollout only happens in the AIR and only from a jump click made while diving (a press that is still held, an old one, or one close to the floor does nothing: on the floor the belly slide has its own single move)
+            if state == "Dive" and _M.diveArm and not nearFloor and fresh("jump", 0.12) and stateTime > 0.15 then
                 eat("jump")
                 -- dive cancel = the same forward rollout as the slide kick's A: he keeps his facing and speed, hops forward with the spin animation
                 local rollSp = math.max(flat(hv).Magnitude, 6)
