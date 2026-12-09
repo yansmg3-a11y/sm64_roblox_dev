@@ -1,4 +1,4 @@
-shared.M64Build = "20261208-53" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261209-56" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -129,7 +129,7 @@ shared.M64Update = function()
                 local n = g.Name
                 if g:IsA("ScreenGui") and (n:sub(1, 5) == "Mario" or n:sub(1, 3) == "M64" or n == "PursuitCoreUI") then g:Destroy() end
             end
-            for _, nm in ipairs({ "M64SideBars", "M64Power", "M64Hud", "MarioControls", "MarioControlsTop" }) do
+            for _, nm in ipairs({ "M64SideBars", "M64Power", "M64Hud", "M64TV", "MarioControls", "MarioControlsTop" }) do
                 pcall(function() local o = game:GetService("CoreGui"):FindFirstChild(nm); if o then o:Destroy() end end)
             end
         end)
@@ -7613,8 +7613,75 @@ _M.NOAH = {
                             st.Parent = list
                         end
                     end
+                    local TV = {}
+                    local function tvStep(cam)
+                        if opts.tv ~= true or PK.killed or not cam then
+                            if TV.gui then TV.gui.Enabled = false end
+                            return
+                        end
+                        local vs = cam.ViewportSize
+                        local key = math.floor(vs.X) .. "x" .. math.floor(vs.Y)
+                        if not TV.gui or not TV.gui.Parent then
+                            local g = Instance.new("ScreenGui")
+                            g.Name = "M64TV"; g.ResetOnSpawn = false; g.IgnoreGuiInset = true; g.DisplayOrder = 9
+                            pcall(function() g.ScreenInsets = Enum.ScreenInsets.None end)
+                            _M.ovPlace(g, PlayerGui)
+                            TV.gui, TV.key = g, nil
+                        end
+                        TV.gui.Enabled = true
+                        if TV.key ~= key then
+                            TV.key = key
+                            TV.gui:ClearAllChildren()
+                            local H = vs.Y
+                            local w43 = math.min(vs.X, H * 4 / 3)
+                            local scr = Instance.new("Frame")
+                            scr.BackgroundTransparency = 1; scr.ClipsDescendants = true; scr.Active = false
+                            scr.AnchorPoint = Vector2.new(0.5, 0); scr.Position = UDim2.new(0.5, 0, 0, 0); scr.Size = UDim2.fromOffset(w43, H)
+                            scr.Parent = TV.gui
+                            local step = math.max(3, math.floor(H / 200))
+                            for i = 0, math.floor(H / step) do
+                                local l = Instance.new("Frame")
+                                l.BorderSizePixel = 0; l.BackgroundColor3 = Color3.new(0, 0, 0); l.BackgroundTransparency = 0.8
+                                l.Position = UDim2.fromOffset(0, i * step + 1); l.Size = UDim2.new(1, 0, 0, math.max(1, math.floor(step / 3)))
+                                l.Parent = scr
+                            end
+                            local function edge(pos, size, anchor, rot)
+                                local e = Instance.new("Frame")
+                                e.BorderSizePixel = 0; e.BackgroundColor3 = Color3.new(0, 0, 0); e.Position = pos; e.Size = size; e.AnchorPoint = anchor
+                                local gr = Instance.new("UIGradient"); gr.Rotation = rot
+                                gr.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) })
+                                gr.Parent = e
+                                e.Parent = scr
+                            end
+                            edge(UDim2.fromScale(0, 0), UDim2.new(1, 0, 0.16, 0), Vector2.new(0, 0), 90)
+                            edge(UDim2.fromScale(0, 1), UDim2.new(1, 0, 0.16, 0), Vector2.new(0, 1), 270)
+                            edge(UDim2.fromScale(0, 0), UDim2.new(0.12, 0, 1, 0), Vector2.new(0, 0), 0)
+                            edge(UDim2.fromScale(1, 0), UDim2.new(0.12, 0, 1, 0), Vector2.new(1, 0), 180)
+                            local roll = Instance.new("Frame")
+                            roll.BorderSizePixel = 0; roll.BackgroundColor3 = Color3.new(1, 1, 1); roll.Size = UDim2.new(1, 0, 0, math.floor(H * 0.12))
+                            local rg = Instance.new("UIGradient"); rg.Rotation = 90
+                            rg.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.93), NumberSequenceKeypoint.new(1, 1) })
+                            rg.Parent = roll
+                            roll.Parent = scr
+                            TV.roll, TV.H = roll, H
+                            local t = math.floor(H * 0.05)
+                            local bez = Instance.new("Frame")
+                            bez.BackgroundTransparency = 1; bez.Active = false
+                            bez.Position = UDim2.fromOffset(t, t); bez.Size = UDim2.new(1, -2 * t, 1, -2 * t)
+                            local cr = Instance.new("UICorner"); cr.CornerRadius = UDim.new(0, math.max(2, math.floor(t * 0.4))); cr.Parent = bez
+                            local st = Instance.new("UIStroke"); st.Thickness = t * 1.7; st.Color = Color3.fromRGB(8, 8, 10); st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; st.Parent = bez
+                            bez.Parent = scr
+                            local rim = Instance.new("Frame")
+                            rim.BackgroundTransparency = 1; rim.Position = UDim2.fromOffset(t, t); rim.Size = UDim2.new(1, -2 * t, 1, -2 * t)
+                            local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(0, math.max(2, math.floor(t * 0.4))); rc.Parent = rim
+                            local rs = Instance.new("UIStroke"); rs.Thickness = 2; rs.Color = Color3.fromRGB(70, 70, 78); rs.Parent = rim
+                            rim.Parent = scr
+                        end
+                        if TV.roll then TV.roll.Position = UDim2.fromOffset(0, math.floor(((os.clock() * 0.1) % 1.3 - 0.15) * TV.H)) end
+                    end
                     local function barsStep(cam)
                         pcall(_M.ovSync)
+                        pcall(tvStep, cam)
                         local mode = opts.sideBars or "edge"
                         if PK.killed or mode == "off" or not cam then
                             if BARS.gui then BARS.gui.Enabled = false end
@@ -7653,6 +7720,7 @@ _M.NOAH = {
                         infOff()
                         pcall(function() if INF.sky then INF.sky:Destroy() end end)
                         pcall(function() if BARS.gui then BARS.gui:Destroy() end end)
+                        pcall(function() if TV.gui then TV.gui:Destroy() end end)
                     end })
 
                     local function skyStep()
@@ -9618,6 +9686,7 @@ _M.NOAH = {
                         local N = { "N64 (lowest, flat like the real game)", "Low", "Medium", "High", "Max" }
                         return "Graphics Quality:  " .. (N[opts.qIdx or 0] or "game default") .. "  (tap to change)"
                     end },
+                { "TV Screen (test)", function() return opts.tv == true end, function() opts.tv = not (opts.tv == true) end, nil, function() return "TV Screen (test) " .. ((opts.tv == true) and "ON  (scanlines, dark tube edges and a thick TV bezel over the 4:3 picture)" or "off") end },
                 { "Overlay Roblox UI", function() return opts.overlay ~= false end, function() opts.overlay = not (opts.overlay ~= false) end, nil, function() return "Overlay Roblox UI " .. ((opts.overlay ~= false) and "ON  (the side bars, power meter and HUD are drawn over Roblox's own top bar and menu)" or "off  (Roblox's own UI is drawn over them)") end },
                 { "  SM64 Side Bars", function() return opts.sideBarsSM64 == true end, function() opts.sideBarsSM64 = not (opts.sideBarsSM64 == true) end, nil, function() return "SM64 Side Bars " .. ((opts.sideBarsSM64 == true) and "ON  (blue, gold edge, power stars)" or "off  (plain black)") end },
                 { "SM64 Textures (test)", function() return opts.sm64tex == true end, function() opts.sm64tex = not (opts.sm64tex == true); if shared.M64TexApply then shared.M64TexApply() end end, nil, function() return "SM64 Textures (test) " .. ((opts.sm64tex == true) and "ON" or "off") end },
@@ -9864,7 +9933,7 @@ _M.NOAH = {
                                     local top = math.floor(15 * u)
                                     local coins = stat({ "coin", "cash", "money", "gold", "gem" })
                                     local stars = stat({ "star", "win", "point", "kill" })
-                                    local touchLayout = UISh.TouchEnabled and not UISh.KeyboardEnabled
+                                    local touchLayout = false -- the HUD always uses the real SM64 layout (lives top left, stars top right, camera bottom right), inside the 4:3 picture
                                     if touchLayout then
                                         -- PHONE: the HUD sits in the Roblox top bar row. Lives start right after the Roblox buttons,
                                         -- coins and stars go to the top RIGHT, so the middle of the screen (game buttons, power meter) stays free
@@ -9893,11 +9962,12 @@ _M.NOAH = {
                                         LIV.f.Position = UDim2.fromOffset(px(22), top)
                                         setGroup(COI, coins or 0, u)
                                         COI.f.Position = UDim2.fromOffset(px(168), top)
+                                        COI.f.Visible = (coins or 0) > 0 -- like the castle in SM64: no coin counter until you have coins
                                         setGroup(STA, stars or 0, u)
                                         STA.f.Position = UDim2.fromOffset(px(242), top)
                                     end
                                     local s = math.floor(16 * u)
-                                    camF.Visible = not UISh.TouchEnabled or UISh.KeyboardEnabled or UISh.GamepadEnabled
+                                    camF.Visible = true
                                     camF.Size = UDim2.fromOffset(s * 2, s)
                                     camF.Position = UDim2.fromOffset(px(266), math.floor(205 * u))
                                     camIc.Size = UDim2.fromOffset(s, s); lakIc.Size = UDim2.fromOffset(s, s); lakIc.Position = UDim2.fromOffset(s, 0)
