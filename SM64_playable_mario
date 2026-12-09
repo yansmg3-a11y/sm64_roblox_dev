@@ -129,9 +129,6 @@ shared.M64Update = function()
                 local n = g.Name
                 if g:IsA("ScreenGui") and (n:sub(1, 5) == "Mario" or n:sub(1, 3) == "M64" or n == "PursuitCoreUI") then g:Destroy() end
             end
-            for _, nm in ipairs({ "M64SideBars", "M64Power", "M64Hud" }) do
-                pcall(function() local o = game:GetService("CoreGui"):FindFirstChild(nm); if o then o:Destroy() end end)
-            end
         end)
         shared.M64Updating = false
         shared.M64UpdStatus = "updated to " .. remote
@@ -6995,33 +6992,7 @@ _M.NOAH = {
                 table.insert(g, fxFolder)
                 overlapParams.FilterDescendantsInstances = g
             end
-            opts.lakitu = true -- always on: the SM64 (Lakitu) camera
-            if opts.overlay == nil then opts.overlay = true end -- bars + power meter + HUD are drawn OVER Roblox's own top bar / menu (toggle: "Overlay Roblox UI")
-            do
-                local ovList = {}
-                local function ovTarget(fallback)
-                    if opts.overlay == false then return fallback end
-                    local okc, cg = pcall(function() return game:GetService("CoreGui") end)
-                    if okc and cg then return cg end
-                    local okh, hui = pcall(function() return gethui and gethui() end)
-                    if okh and hui then return hui end
-                    return fallback
-                end
-                _M.ovPlace = function(g, fallback)
-                    ovList[#ovList + 1] = { g = g, fb = fallback }
-                    if not pcall(function() g.Parent = ovTarget(fallback) end) or not g.Parent then pcall(function() g.Parent = fallback end) end
-                end
-                _M.ovSync = function()
-                    for i = #ovList, 1, -1 do
-                        local e = ovList[i]
-                        if not e.g or not e.g.Parent then table.remove(ovList, i)
-                        else
-                            local want = ovTarget(e.fb)
-                            if e.g.Parent ~= want then pcall(function() e.g.Parent = want end); if not e.g.Parent then pcall(function() e.g.Parent = e.fb end) end end
-                        end
-                    end
-                end
-            end
+            if opts.lakitu == nil then opts.lakitu = true end
             -- defaults like the real game: 4:3 picture with the SM64 side bars; no extra lighting and no 2D sky unless you turn them on
             opts.sideBars = "43" -- always on: the 4:3 black bars
             opts.sideBarsSM64 = true -- always on: the SM64 bars
@@ -7606,7 +7577,6 @@ _M.NOAH = {
                         end
                     end
                     local function barsStep(cam)
-                        pcall(_M.ovSync)
                         local mode = opts.sideBars or "edge"
                         if PK.killed or mode == "off" or not cam then
                             if BARS.gui then BARS.gui.Enabled = false end
@@ -7617,7 +7587,7 @@ _M.NOAH = {
                             g.Name = "M64SideBars"; g.ResetOnSpawn = false; g.IgnoreGuiInset = true
                             g.DisplayOrder = 10 -- OVER the Roblox game's own UI (the power meter / HUD / touch buttons are above the bars)
                             pcall(function() g.ScreenInsets = Enum.ScreenInsets.None end)
-                            _M.ovPlace(g, PlayerGui)
+                            g.Parent = PlayerGui
                             local function bar(isLeft)
                                 local f = Instance.new("Frame")
                                 f.BorderSizePixel = 0; f.BackgroundColor3 = Color3.new(0, 0, 0); f.Size = UDim2.new(0, 0, 1, 0)
@@ -9599,9 +9569,9 @@ _M.NOAH = {
                 { "  Sky Style", function() return (opts.skyMode or "flat") == "inf" end, function() opts.skyMode = ((opts.skyMode or "flat") == "inf") and "flat" or "inf" end, nil, function() return ((opts.skyMode or "flat") == "inf") and "Sky Style:  INFINITE  (Roblox skybox, always behind everything)" or "Sky Style:  FLAT N64 PANEL  (very far, scrolls flat like the N64)" end },
                 { "  Sky Distance", function() return true end, function() opts.skyDist = 600 end, nil, function() return "Sky Distance:  600 studs  (nearest, always)" end },
                 { "Side Bars", function() return (opts.sideBars or "edge") ~= "off" end, function() local m = opts.sideBars or "edge"; opts.sideBars = (m == "edge") and "43" or ((m == "43") and "off" or "edge") end, nil, function() local m = opts.sideBars or "edge"; return (m == "edge") and "Side Bars:  THIN  (hide the screen edges)" or ((m == "43") and "Side Bars:  4:3  (N64 picture)" or "Side Bars:  OFF") end },
-                { "Overlay Roblox UI", function() return opts.overlay ~= false end, function() opts.overlay = not (opts.overlay ~= false) end, nil, function() return "Overlay Roblox UI " .. ((opts.overlay ~= false) and "ON  (the side bars, power meter and HUD are drawn over Roblox's own top bar and menu)" or "off  (Roblox's own UI is drawn over them)") end },
                 { "  SM64 Side Bars", function() return opts.sideBarsSM64 == true end, function() opts.sideBarsSM64 = not (opts.sideBarsSM64 == true) end, nil, function() return "SM64 Side Bars " .. ((opts.sideBarsSM64 == true) and "ON  (blue, gold edge, power stars)" or "off  (plain black)") end },
                 { "SM64 Textures (test)", function() return opts.sm64tex == true end, function() opts.sm64tex = not (opts.sm64tex == true); if shared.M64TexApply then shared.M64TexApply() end end, nil, function() return "SM64 Textures (test) " .. ((opts.sm64tex == true) and "ON" or "off") end },
+                { "Lakitu Cam", function() return opts.lakitu ~= false end, function() opts.lakitu = not (opts.lakitu ~= false) end, nil, function() return "Lakitu Cam " .. ((opts.lakitu ~= false) and "ON" or "OFF") .. ":  Lakitu flies right behind your camera, like in SM64 (you only see him in mirrors and shadows)" end },
                 { "Ground Pound Jump", function() return opts.gpJump == true end, function() opts.gpJump = not (opts.gpJump == true) end, nil, function() return "Ground Pound Jump " .. (opts.gpJump == true and "ON" or "OFF") .. ":  ON = jumping right after a ground pound lands gives a big triple-jump-style jump (not in SM64). OFF = a normal jump, like the game" end },
                 { "Particles", function() return opts.particles end, function() opts.particles = not opts.particles end },
                 { "Footstep Sounds", function() return opts.sound end, function() opts.sound = not opts.sound end },
@@ -9661,7 +9631,7 @@ _M.NOAH = {
                             shared.M64Meter = { ring = ringC, pies = pieC } -- the meter over other players' heads uses the same pictures
                             local pg2 = Instance.new("ScreenGui")
                             pg2.Name = "M64Power"; pg2.ResetOnSpawn = false; pg2.IgnoreGuiInset = true; pg2.DisplayOrder = 55
-                            _M.ovPlace(pg2, PlayerGui)
+                            pg2.Parent = PlayerGui
                             fxTrack({ Disconnect = function() pcall(function() pg2:Destroy() end) end })
                             local vsz = workspace.CurrentCamera.ViewportSize
                             -- SM64 size: the meter is about a fifth of the screen tall, at the top middle of the screen (drag it to move it)
@@ -9750,7 +9720,7 @@ _M.NOAH = {
                         local hg = Instance.new("ScreenGui")
                         hg.Name = "M64Hud"; hg.ResetOnSpawn = false; hg.IgnoreGuiInset = true; hg.DisplayOrder = 54
                         pcall(function() hg.ScreenInsets = Enum.ScreenInsets.None end)
-                        _M.ovPlace(hg, PlayerGui)
+                        hg.Parent = PlayerGui
                         fxTrack({ Disconnect = function() pcall(function() hg:Destroy() end) end })
                         -- lives: start at 4 like SM64 and lose one every time you die (below 0 the counter shows the green M: M1, M2, M10 ...)
                         shared.M64Lives = shared.M64Lives or 4
