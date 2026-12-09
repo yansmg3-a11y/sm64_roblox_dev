@@ -1,4 +1,4 @@
-shared.M64Build = "20261209-60" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261209-61" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -5545,6 +5545,7 @@ _M.NOAH = {
     _M.SPD = function() return CFG.RunMax / 32 end -- studs/s for 1 SM64 unit per frame (the real game's top run speed is 32)
     _M.VSC = function() return CFG.JumpV / 42 end -- vertical: the real single jump starts at 42, here at JumpV (so every jump keeps the real proportions)
     _M.bljMult = function() return math.clamp((shared.M64Opts or {}).bljMult or 1, 0.1, 1) end -- BLJ speed setting (menu: "BLJ speed")
+    _M.bljHeld = function() return jumpHeld() end -- (the BLJ voice loop stops the moment the jump button is let go)
     _M.bljHoldOk = function() -- BLJ cheat: just HOLD jump (no Z needed) and the backwards long jumps keep coming, as fast as you land
         return (shared.M64Opts or {}).bljAnywhere == true and jumpHeld() and os.clock() - lastLJ < 0.9
     end
@@ -5565,7 +5566,7 @@ _M.NOAH = {
             ljBack = true
             if bljStuck then bljSpeed = math.min(CFG.BLJMax, bljSpeed * CFG.BLJGrow + CFG.BLJAdd) else bljSpeed = CFG.LongJumpSpeed end
             local flatBLJ = (shared.M64Opts or {}).bljAnywhere == true
-            if flatBLJ then _M.bljUntil = os.clock() + 0.6 end -- only with "BLJ anywhere": the BLJ voice loop plays
+            if flatBLJ then _M.bljUntil = os.clock() + 0.2 end -- only with "BLJ anywhere": the BLJ voice loop plays
             bljStuck = false
             -- BLJ cheat: NO hop. He is pushed into the floor and just flies backwards along it at brain speed
             launch("LongJump", flatBLJ and -6 or CFG.LongJumpV, -dirOf(ljFace) * (bljSpeed * _M.bljMult()), ljFace)
@@ -8404,7 +8405,7 @@ _M.NOAH = {
                         if not air then lastVy = 0 else lastVy = vy end
                         prevState = st
                         -- BLJ anywhere: ONE short voice loop plays for as long as the BLJ goes on and stops at once when it ends
-                        if os.clock() < (_M.bljUntil or 0) and opts.voice then
+                        if os.clock() < (_M.bljUntil or 0) and opts.voice and _M.bljHeld() and humanoid.Health > 0 then
                             if not (_M.bljSnd and _M.bljSnd.Parent) then
                                 local asset = _M.soundAsset("blj_voice")
                                 if asset then
