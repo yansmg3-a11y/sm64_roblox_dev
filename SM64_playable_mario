@@ -2912,6 +2912,37 @@ _M.NOAH = {
                     sa.Parent = ov
                 end
             end
+            -- Niko: lift the glow eyes a little (0.05) and pull them BACK against the head (0.03) so there is no gap.
+            -- "back" = the direction from the middle of the head to the vertices that carry the face picture (found from the mesh itself).
+            local function nikoC0(mp)
+                if not PK.niko then return CFrame.new() end
+                local off = Vector3.new(0, 0.05, 0)
+                pcall(function()
+                    local ref = CFG.MeshRef[mp]
+                    local eyeSum, eyeN, allSum, allN = Vector3.zero, 0, Vector3.zero, 0
+                    for _, fc in ipairs(ref.faces) do
+                        local vs = ref.em:GetFaceVertices(fc[1])
+                        local hit = false
+                        for _, id in ipairs(fc[2]) do
+                            local uv = ref.em:GetUV(id)
+                            local ux, uy = uv.X * 256, uv.Y * 256
+                            for _, ty in ipairs({ uy, 256 - uy }) do
+                                if ux >= 28 and ux <= 110 and ty >= 4 and ty <= 68 then hit = true end
+                            end
+                        end
+                        for _, vid in ipairs(vs) do
+                            local p = ref.em:GetPosition(vid)
+                            allSum += p; allN += 1
+                            if hit then eyeSum += p; eyeN += 1 end
+                        end
+                    end
+                    if eyeN > 0 and allN > 0 then
+                        local d = eyeSum / eyeN - allSum / allN
+                        if d.Magnitude > 1e-4 then off = off - d.Unit * 0.03 end
+                    end
+                end)
+                return CFrame.new(off)
+            end
             local function addCopy(mp, name)
                 local ov = mp:Clone()
                 ov.Name = "M64_Glow_" .. name
@@ -2922,7 +2953,7 @@ _M.NOAH = {
                 pcall(function() ov.TextureContent = Content.none end)
                 style(ov)
                 local w = Instance.new("Weld")
-                w.Part0 = mp; w.Part1 = ov; w.C0 = PK.niko and CFrame.new(0, 0.05, 0) or CFrame.new(); w.Parent = ov -- Niko: glow eyes lifted a little (0.05 studs) so they sit on his eyes
+                w.Part0 = mp; w.Part1 = ov; w.C0 = nikoC0(mp); w.Parent = ov
                 ov.Parent = marioModel
                 copies[#copies + 1] = { ov = ov, mp = mp }
             end
