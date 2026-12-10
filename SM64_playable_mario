@@ -2917,12 +2917,12 @@ _M.NOAH = {
                 ov.Name = "M64_Glow_" .. name
                 for _, c in ipairs(ov:GetChildren()) do c:Destroy() end
                 ov.Anchored = false; ov.CanCollide = false; ov.CanQuery = false; ov.CanTouch = false; ov.Massless = true; ov.CastShadow = false
-                ov.Size = mp.Size * (PK.niko and 1.04 or 1.005) -- just over the body (Niko: his eyes sit deeper in the head mesh, so his glow layer needs a bigger lift or it hides inside the eyes) (smaller gap = the glow stays glued to him from every camera angle)
+                ov.Size = mp.Size * 1.005 -- just over the body (smaller gap = the glow stays glued to him from every camera angle)
                 ov.CFrame = mp.CFrame
                 pcall(function() ov.TextureContent = Content.none end)
                 style(ov)
                 local w = Instance.new("Weld")
-                w.Part0 = mp; w.Part1 = ov; w.C0 = CFrame.new(); w.Parent = ov
+                w.Part0 = mp; w.Part1 = ov; w.C0 = PK.niko and CFrame.new(0, 0.05, 0) or CFrame.new(); w.Parent = ov -- Niko: glow eyes lifted a little (0.05 studs) so they sit on his eyes
                 ov.Parent = marioModel
                 copies[#copies + 1] = { ov = ov, mp = mp }
             end
@@ -2957,7 +2957,7 @@ _M.NOAH = {
                                 c.mp.TextureContent = Content.fromObject(srcImg); obj = srcImg
                             end
                             local same = (obj == srcImg) or (dispImg ~= nil and obj == dispImg)
-                            c.ov.Transparency = (((c.mp.Transparency > 0.5) or not same) or not glowOn) and 1 or (tonumber(shared.M64LitLayer) or (PK.niko and 0 or 0.01)) -- glow layer see-through amount (0 = solid)
+                            c.ov.Transparency = (((c.mp.Transparency > 0.5) or not same) or not glowOn) and 1 or (tonumber(shared.M64LitLayer) or 0.01) -- glow layer see-through amount (0 = solid)
                         end
                     end)
                     task.wait(0.1)
