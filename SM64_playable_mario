@@ -1,4 +1,4 @@
-shared.M64Build = "20261214-88" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261214-90" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -3816,7 +3816,7 @@ _M.NOAH = {
                         -- ===== ROBLOX 64 MODEL: your own blocky model (from the FBX) replaces the avatar's body, wearing your skin colours / shirt / pants / face =====
                         -- the real avatar keeps being driven (and keeps its hats, hair, accessories); its body parts are only hidden and the model follows them.
                         local rbParts = {}
-                        pcall(function()
+                        local rbOk, rbErr = pcall(function()
                             if shared.M64RobloxModel == false then return end
                             local AS = _M.AssetService
                             local set = isR15 and _M.RB64.R15 or _M.RB64.R6
@@ -3868,6 +3868,7 @@ _M.NOAH = {
                             for _, e in ipairs(set) do
                                 local real = character:FindFirstChild(e.r)
                                 if real and real:IsA("BasePart") then
+                                  local okP, errP = pcall(function()
                                     local v = {}
                                     for s in string.gmatch(e.d, "[^,]+") do v[#v + 1] = tonumber(s) end
                                     local em = AS:CreateEditableMesh()
@@ -3903,12 +3904,15 @@ _M.NOAH = {
                                         end
                                     end
                                     rbParts[#rbParts + 1] = real
+                                  end)
+                                  if not okP then warn('[Mario64] model part ' .. tostring(e.r) .. ': ' .. tostring(errP)) end
                                 end
                             end
                         end)
+                        if not rbOk then warn('[Mario64] Roblox 64 model: ' .. tostring(rbErr)) end
                         local function rbHide()
                             for _, p in ipairs(rbParts) do
-                                p.LocalTransparencyModifier = 1
+                                p.Transparency = 1; p.LocalTransparencyModifier = 1
                                 for _, d in ipairs(p:GetChildren()) do
                                     if d:IsA("Decal") then d.Transparency = 1 end
                                 end
