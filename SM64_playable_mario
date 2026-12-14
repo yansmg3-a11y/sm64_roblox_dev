@@ -1,4 +1,4 @@
-shared.M64Build = "20261214-83" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261214-84" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -807,6 +807,8 @@ local function main(character, mode)
     PK.noah = (mode == "netpeer" and peerVariant == 5) or (mode ~= "netpeer" and PC.Noah == true and PC.Niko ~= true and PK.stant == true)
     -- NIKO (OneShot) rides on the Stant slot too: PC.Stant + PC.Niko. Other players see variant 6.
     PK.niko = (mode == "netpeer" and peerVariant == 6) or (mode ~= "netpeer" and PC.Niko == true and PC.Noah ~= true and PK.stant == true)
+    -- DEFAULT CHARACTER (SM64 menu > Characters > Default Character): your own Roblox avatar, moved by Mario's animations. Other players see variant 7.
+    PK.avatar = (mode == "netpeer" and peerVariant == 7) or (mode ~= "netpeer" and mode ~= "puppet" and PC.Default == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true and PC.SMGyan ~= true)
     -- Spawn animation (SM64 menu > "Spawn Animation"): Mario drops in from the air spinning and lands. Turn it off in the menu.
     -- (kept in one table on purpose: this script is huge and Luau limits locals / upvalues per function)
     _M.SP = {
@@ -2149,6 +2151,7 @@ _M.NOAH = {
         end)
     end
     function _M.hideDefault()
+        if PK.avatar then return end -- Default Character: the real avatar stays visible
         for _, d in ipairs(character:GetDescendants()) do
             if not d:IsDescendantOf(marioModel) then
                 if PK.puppet and d:FindFirstAncestorOfClass("Tool") and not (_M.heldHide and _M.heldHide(d:FindFirstAncestorOfClass("Tool"))) then
@@ -3635,7 +3638,7 @@ _M.NOAH = {
     -- Animation tracks never touch movement, and everyone in the server sees them.
     _M.mimicOn = shared.M64MimicEnabled ~= false
     do
-        if not PK.puppet and humanoid.RigType == Enum.HumanoidRigType.R15 then
+        if not PK.puppet and not PK.avatar and humanoid.RigType == Enum.HumanoidRigType.R15 then
             task.spawn(function()
                     local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", 5)
                     if not animator then return end
@@ -3705,6 +3708,162 @@ _M.NOAH = {
                     end)
             end)
         end
+    end
+    -- ===== DEFAULT CHARACTER: your own Roblox avatar, moved by every SM64 animation =====
+    -- Mario still runs invisibly (his moves, physics, sounds and ALL his animations). Every frame his skeleton is read and the
+    -- avatar's joints are turned to match it (hips, torso, head, arms, legs), so whatever Mario plays, the avatar plays. R15 and R6.
+    -- Other players who run this script see it too (they get "variant 7" and drive your avatar the same way on their screen).
+    if PK.avatar then
+        task.spawn(function()
+                local okAV, errAV = pcall(function()
+                        local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
+                        local ixOf = {}
+                        for j, n in ipairs(ROT) do ixOf[n] = j end
+                        -- hide Mario (he only drives the avatar). Wing cap / effects stay.
+                        local function hide1(d)
+                            if d:IsA("BasePart") then
+                                if not d:GetAttribute("FXWing") and d.Name ~= "FXPivot" and d.Name ~= "M64Hitbox" then
+                                    d.LocalTransparencyModifier = 1; d.CastShadow = false
+                                end
+                            elseif d:IsA("Decal") or d:IsA("Texture") then d.Transparency = 1
+                            elseif d:IsA("SurfaceGui") then d.Enabled = false end
+                        end
+                        local function hideAll() for _, d in ipairs(marioModel:GetDescendants()) do pcall(hide1, d) end end
+                        hideAll()
+                        marioModel.DescendantAdded:Connect(function(d) task.defer(function() pcall(hide1, d) end) end)
+                        -- the avatar's own joints (not Mario's), parents before children
+                        local byName = {}
+                        for _, d in ipairs(character:GetDescendants()) do
+                            if d:IsA("Motor6D") and d.Part0 and d.Part1 and not d:IsDescendantOf(marioModel) and not byName[d.Name] then byName[d.Name] = d end
+                        end
+                        local order, seen, queue, qi = {}, { [root] = true }, { root }, 1
+                        while qi <= #queue do
+                            local p = queue[qi]; qi += 1
+                            for _, d in pairs(byName) do
+                                if d.Part0 == p and not seen[d.Part1] then seen[d.Part1] = true; order[#order + 1] = d; queue[#queue + 1] = d.Part1 end
+                            end
+                        end
+                        local SEG = isR15 and {
+                            Root = { kind = "pelvis" }, Waist = { kind = "torso" }, Neck = { kind = "head" },
+                            LeftShoulder = { a = "LS", b = "LE", f = "torso" }, LeftElbow = { a = "LE", b = "LW", f = "torso" },
+                            RightShoulder = { a = "RS", b = "RE", f = "torso" }, RightElbow = { a = "RE", b = "RW", f = "torso" },
+                            LeftHip = { a = "LH", b = "LK", f = "pelvis" }, LeftKnee = { a = "LK", b = "LA", f = "pelvis" },
+                            RightHip = { a = "RH", b = "RK", f = "pelvis" }, RightKnee = { a = "RK", b = "RA", f = "pelvis" },
+                        } or {
+                            RootJoint = { kind = "torso" }, Neck = { kind = "head" },
+                            ["Left Shoulder"] = { a = "LS", b = "LW", f = "torso" }, ["Right Shoulder"] = { a = "RS", b = "RW", f = "torso" },
+                            ["Left Hip"] = { a = "LH", b = "LA", f = "pelvis" }, ["Right Hip"] = { a = "RH", b = "RA", f = "pelvis" },
+                        }
+                        local rootJoint = byName[isR15 and "Root" or "RootJoint"]
+                        local hipL, hipR = byName[isR15 and "LeftHip" or "Left Hip"], byName[isR15 and "RightHip" or "Right Hip"]
+                        local ankL, ankR = byName[isR15 and "LeftAnkle" or "Left Hip"], byName[isR15 and "RightAnkle" or "Right Hip"]
+                        if not (rootJoint and hipL and hipR and ankL and ankR and byName.Neck) then error("avatar joints not found") end
+                        -- rest pose of the avatar (every Transform = identity), relative to the HumanoidRootPart
+                        local restCF = { [root] = CFrame.new() }
+                        for _, d in ipairs(order) do restCF[d.Part1] = restCF[d.Part0] * d.C0 * d.C1:Inverse() end
+                        local act = {}
+                        for _, d in ipairs(order) do
+                            local sg = SEG[d.Name]
+                            if sg then
+                                local e = { d = d, sg = sg, rr = restCF[d.Part1].Rotation }
+                                if sg.a then
+                                    local jp = (restCF[d.Part0] * d.C0).Position
+                                    local dir = restCF[d.Part1].Position - jp
+                                    e.d0 = dir.Magnitude > 1e-4 and dir.Unit or Vector3.new(0, -1, 0)
+                                end
+                                act[#act + 1] = e
+                            end
+                        end
+                        local function frameOf(right, up)
+                            if up.Magnitude < 1e-5 or right.Magnitude < 1e-5 then return nil end
+                            local u = up.Unit
+                            local r = right - u * right:Dot(u)
+                            if r.Magnitude < 1e-5 then return nil end
+                            r = r.Unit
+                            return CFrame.fromMatrix(Vector3.zero, r, u, r:Cross(u))
+                        end
+                        local function swing(a, b)
+                            local dt = math.clamp(a:Dot(b), -1, 1)
+                            local ax = a:Cross(b)
+                            if ax.Magnitude < 1e-6 then
+                                if dt > 0 then return CFrame.new() end
+                                local perp = math.abs(a.X) < 0.9 and Vector3.xAxis or Vector3.yAxis
+                                return CFrame.fromAxisAngle(a:Cross(perp).Unit, math.pi)
+                            end
+                            return CFrame.fromAxisAngle(ax.Unit, math.acos(dt))
+                        end
+                        local lastHide, warned = 0, false
+                        local conn
+                        conn = RunService.RenderStepped:Connect(function()
+                                if PK.killed or not character.Parent then conn:Disconnect(); return end
+                                if humanoid.Health <= 0 then return end
+                                local ok, err = pcall(function()
+                                        local now = os.clock()
+                                        if now - lastHide > 0.3 then lastHide = now; hideAll() end
+                                        -- 1) Mario's skeleton in the world (same maths as the motors, so it is this frame's pose)
+                                        local cfM, jf = {}, {}
+                                        cfM[1] = motors[1].Part0.CFrame * motors[1].C0 * motors[1].C1:Inverse()
+                                        for j = 2, #ROT do
+                                            local n = ROT[j]
+                                            local pj = ixOf[_M.PARENT[n]]
+                                            jf[n] = cfM[pj] * motors[j].C0
+                                            cfM[j] = jf[n] * motors[j].C1:Inverse()
+                                        end
+                                        local P = {
+                                            LS = jf["Left Arm"].Position, RS = jf["Right Arm"].Position, LE = jf["Left Forearm"].Position, RE = jf["Right Forearm"].Position,
+                                            LW = jf["Left Hand"].Position, RW = jf["Right Hand"].Position, LH = jf["Left Thigh"].Position, RH = jf["Right Thigh"].Position,
+                                            LK = jf["Left Leg"].Position, RK = jf["Right Leg"].Position, LA = jf["Left Shoe"].Position, RA = jf["Right Shoe"].Position,
+                                        }
+                                        local waist, neck = jf["Torso"].Position, jf["Head"].Position
+                                        local hipc = (P.LH + P.RH) / 2
+                                        local Fp = frameOf(P.RH - P.LH, waist - hipc)
+                                        local Ft = frameOf(P.RS - P.LS, neck - waist)
+                                        if not (Fp and Ft) then return end
+                                        local Dh = cfM[ixOf["Head"]].Rotation * cfM[ixOf["Torso"]].Rotation:Inverse() -- how far the head is turned from the torso
+                                        -- 2) where every avatar part should point
+                                        local tgt = {}
+                                        for _, e in ipairs(act) do
+                                            local sg, part = e.sg, e.d.Part1
+                                            if sg.kind == "pelvis" then tgt[part] = Fp * e.rr
+                                            elseif sg.kind == "torso" then tgt[part] = Ft * e.rr
+                                            elseif sg.kind == "head" then tgt[part] = Dh * (Ft * e.rr)
+                                            else
+                                                local S = sg.f == "torso" and Ft or Fp
+                                                local v = P[sg.b] - P[sg.a]
+                                                if v.Magnitude > 1e-4 then tgt[part] = swing(S:VectorToWorldSpace(e.d0), v.Unit) * S * e.rr end
+                                            end
+                                        end
+                                        -- 3) joint rotations (hands and feet just follow their arm / leg)
+                                        local cfA, Tm = { [root] = root.CFrame }, {}
+                                        for _, d in ipairs(order) do
+                                            local cp = cfA[d.Part0]
+                                            local tg = tgt[d.Part1]
+                                            local T = CFrame.new()
+                                            if tg then T = (cp * d.C0).Rotation:Inverse() * tg * d.C1.Rotation end
+                                            Tm[d] = T
+                                            cfA[d.Part1] = cp * d.C0 * T * d.C1:Inverse()
+                                        end
+                                        -- 4) move the hips so the avatar stands where Mario stands (hips sideways, lowest foot at Mario's lowest foot)
+                                        local function jpos(d) return (cfA[d.Part0] * d.C0).Position end
+                                        local function footY(d, mario)
+                                            if isR15 then return jpos(d).Y end
+                                            return (cfA[d.Part1] * Vector3.new(0, -d.Part1.Size.Y / 2, 0)).Y
+                                        end
+                                        local aHip = (jpos(hipL) + jpos(hipR)) / 2
+                                        local aLow = math.min(footY(ankL), footY(ankR))
+                                        local mLow = math.min(P.LA.Y, P.RA.Y) - (isR15 and 0 or 0.2)
+                                        local delta = Vector3.new(hipc.X - aHip.X, mLow - aLow, hipc.Z - aHip.Z)
+                                        if delta ~= delta then delta = Vector3.zero end
+                                        if delta.Magnitude > 6 then delta = delta.Unit * 6 end
+                                        local rb = (root.CFrame * rootJoint.C0).Rotation
+                                        Tm[rootJoint] = CFrame.new(rb:VectorToObjectSpace(delta)) * Tm[rootJoint]
+                                        for d, T in pairs(Tm) do d.Transform = T end
+                                end)
+                                if not ok and not warned then warned = true; warn("[Mario64] default character: " .. tostring(err)) end
+                        end)
+                end)
+                if not okAV then warn("[Mario64] default character could not start: " .. tostring(errAV)) end
+        end)
     end
     local PI = math.pi
     local function dirOf(yaw) return Vector3.new(-math.sin(yaw), 0, -math.cos(yaw)) end
@@ -10238,13 +10397,14 @@ _M.NOAH = {
             end
             local ITEMS = {
                 { "SM64 Menu (new)", function() return M64UI.open == true end, function() if M64UI.toggle then M64UI.toggle() end end, nil, function() return "SM64 Menu (new)  ::  tap to open" end },
-                { "Play as Luigi", function() return PC.Luigi == true end, function() PC.Luigi = not (PC.Luigi == true); if PC.Luigi then PC.Kit = false; PC.Stant = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() return (PC.Luigi == true) and "Character: LUIGI  (tap = Mario)" or "Character: MARIO  (tap = Luigi)" end },
-                { "Play as Stant", function() return PC.Stant == true and PC.Noah ~= true and PC.Niko ~= true and PC.Luigi ~= true and PC.Kit ~= true end, function() local on = (PC.Stant == true and PC.Noah ~= true and PC.Niko ~= true and PC.Luigi ~= true and PC.Kit ~= true); PC.Stant = not on; PC.Noah = false; PC.Niko = false; if PC.Stant then PC.Luigi = false; PC.Kit = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Noah ~= true and PC.Niko ~= true and PC.Luigi ~= true and PC.Kit ~= true then return "Character: STANT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true and PC.Noah == true) and "NOAH" or "MARIO"))) .. "  (tap = Stant)" end },
-                { "Play as Noah", function() return PC.Stant == true and PC.Noah == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true end, function() local on = (PC.Stant == true and PC.Noah == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true); if on then PC.Stant = false; PC.Noah = false else PC.Stant = true; PC.Noah = true; PC.Niko = false; PC.Luigi = false; PC.Kit = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Noah == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true then return "Character: NOAH  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and "STANT" or "MARIO"))) .. "  (tap = Noah)" end },
-                { "Play as Niko", function() return PC.Stant == true and PC.Niko == true and PC.Noah ~= true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true end, function() local on = (PC.Stant == true and PC.Niko == true and PC.Noah ~= true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true); if on then PC.Stant = false; PC.Niko = false else PC.Stant = true; PC.Niko = true; PC.Noah = false; PC.Luigi = false; PC.Kit = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Niko == true and PC.Noah ~= true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true then return "Character: NIKO  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and ((PC.Noah == true) and "NOAH" or "STANT") or "MARIO"))) .. "  (tap = Niko)" end },
+                { "Play as Luigi", function() return PC.Luigi == true end, function() PC.Luigi = not (PC.Luigi == true); if PC.Luigi then PC.Kit = false; PC.Stant = false; PC.SMGyan = false; PC.Default = false end; if PC.Refresh then PC.Refresh() end end, nil, function() return (PC.Luigi == true) and "Character: LUIGI  (tap = Mario)" or "Character: MARIO  (tap = Luigi)" end },
+                { "Play as Stant", function() return PC.Stant == true and PC.Noah ~= true and PC.Niko ~= true and PC.Luigi ~= true and PC.Kit ~= true end, function() local on = (PC.Stant == true and PC.Noah ~= true and PC.Niko ~= true and PC.Luigi ~= true and PC.Kit ~= true); PC.Stant = not on; PC.Noah = false; PC.Niko = false; if PC.Stant then PC.Luigi = false; PC.Kit = false; PC.SMGyan = false; PC.Default = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Noah ~= true and PC.Niko ~= true and PC.Luigi ~= true and PC.Kit ~= true then return "Character: STANT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true and PC.Noah == true) and "NOAH" or "MARIO"))) .. "  (tap = Stant)" end },
+                { "Play as Noah", function() return PC.Stant == true and PC.Noah == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true end, function() local on = (PC.Stant == true and PC.Noah == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true); if on then PC.Stant = false; PC.Noah = false else PC.Stant = true; PC.Noah = true; PC.Niko = false; PC.Luigi = false; PC.Kit = false; PC.SMGyan = false; PC.Default = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Noah == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true then return "Character: NOAH  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and "STANT" or "MARIO"))) .. "  (tap = Noah)" end },
+                { "Play as Niko", function() return PC.Stant == true and PC.Niko == true and PC.Noah ~= true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true end, function() local on = (PC.Stant == true and PC.Niko == true and PC.Noah ~= true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true); if on then PC.Stant = false; PC.Niko = false else PC.Stant = true; PC.Niko = true; PC.Noah = false; PC.Luigi = false; PC.Kit = false; PC.SMGyan = false; PC.Default = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Stant == true and PC.Niko == true and PC.Noah ~= true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true then return "Character: NIKO  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and ((PC.Noah == true) and "NOAH" or "STANT") or "MARIO"))) .. "  (tap = Niko)" end },
                 { "Niko's lightbulb", function() return (opts.nikoBulb ~= false) end, function() opts.nikoBulb = not (opts.nikoBulb ~= false); pcall(function() if _M.nikoBulbGui then _M.nikoBulbGui.Enabled = (opts.nikoBulb ~= false) end end) end, nil, function() return (opts.nikoBulb ~= false) and "Niko's lightbulb: ON  (the 2D sun in front of him)" or "Niko's lightbulb: OFF" end },
-                { "Play as SMGyan", function() return PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true end, function() local on = (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true); PC.SMGyan = not on; if PC.SMGyan then PC.Luigi = false; PC.Kit = false; PC.Stant = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true then return "Character: SMGYAN  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and ((PC.Noah == true) and "NOAH" or "STANT") or "MARIO"))) .. "  (tap = SMGyan)" end },
-                { "Play as The Kit", function() return PC.Kit == true and PC.Luigi ~= true end, function() PC.Kit = not (PC.Kit == true); if PC.Kit then PC.Luigi = false; PC.Stant = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Kit == true and PC.Luigi ~= true then return "Character: THE KIT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or "MARIO") .. "  (tap = The Kit)" end },
+                { "Play as SMGyan", function() return PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true end, function() local on = (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true); PC.SMGyan = not on; if PC.SMGyan then PC.Luigi = false; PC.Kit = false; PC.Stant = false; PC.Default = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true then return "Character: SMGYAN  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or ((PC.Kit == true) and "THE KIT" or ((PC.Stant == true) and ((PC.Noah == true) and "NOAH" or "STANT") or "MARIO"))) .. "  (tap = SMGyan)" end },
+                { "Play as The Kit", function() return PC.Kit == true and PC.Luigi ~= true end, function() PC.Kit = not (PC.Kit == true); if PC.Kit then PC.Luigi = false; PC.Stant = false; PC.SMGyan = false; PC.Default = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Kit == true and PC.Luigi ~= true then return "Character: THE KIT  (tap = Mario)" end return "Character: " .. ((PC.Luigi == true) and "LUIGI" or "MARIO") .. "  (tap = The Kit)" end },
+                { "Default Character", function() return PC.Default == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true and PC.SMGyan ~= true end, function() PC.Default = not (PC.Default == true); if PC.Default then PC.Luigi = false; PC.Kit = false; PC.Stant = false; PC.Noah = false; PC.Niko = false; PC.SMGyan = false end; if PC.Refresh then PC.Refresh() end end, nil, function() if PC.Default == true then return "Character: YOUR ROBLOX AVATAR with every SM64 animation  (tap = Mario)" end return "Character: MARIO  (tap = your Roblox avatar, moved by SM64 animations)" end },
                 { "Low model when far", function() return shared.M64LOD ~= false end, function() shared.M64LOD = not (shared.M64LOD ~= false) end, nil, function() return (shared.M64LOD ~= false) and "Low model when far: ON  (Mario changes to a simple model when far away or walking far)" or "Low model when far: OFF" end },
                 { "Glow in the dark", function() return shared.M64Glow ~= false end, function() shared.M64Glow = not (shared.M64Glow ~= false); if shared.M64LitApply then pcall(shared.M64LitApply) end end, nil, function() return (shared.M64Glow ~= false) and "Glow in the dark: ON  (eyes, buttons, emblem, The Kit, SMGyan's face stay bright)" or "Glow in the dark: OFF  (original textures, lit like the world)" end },
                 { "Others See My Animations (R15)", function() return _M.mimicOn ~= false end,
@@ -10784,7 +10944,7 @@ _M.NOAH = {
                         General = { "Max fall speed 75", "Spawn Animation", "SM64 exact moves", "Combat Mode", "Battle Music", "Ground Pound Jump", "Variable Jump Height",
                             "Stairs Assist", "SM64 Accuracy", "Mario Voice", "Voice Cut", "Footstep Sounds", "Custom Steps", "Musics", "Room Echo (SM64)",
                             "Particles", "Shadow", "Pipe spawn", "Show Hitbox", "Low model when far" },
-                        Characters = { "Play as Luigi", "Play as Stant", "Play as Noah", "Play as Niko", "Niko's lightbulb", "Play as SMGyan", "Play as The Kit", "Face", "Size", "Pursuitcore mode",
+                        Characters = { "Default Character", "Play as Luigi", "Play as Stant", "Play as Noah", "Play as Niko", "Niko's lightbulb", "Play as SMGyan", "Play as The Kit", "Face", "Size", "Pursuitcore mode",
                             "Glow in the dark", "3-Point Filter (SM64)" },
                         ["Roblox General"] = { "Others See My Animations (R15)", "Unfreeze Mario (Anti-Lock)", "Same Jump Gravity (every game)",
                             "Auto Ragdoll With The Game", "Camera Follows Mario", "B = Game Attack Button", "Game UI Over Controls",
@@ -13510,13 +13670,14 @@ _M.NOAH = {
             pcall(function() root.Anchored = false; root.AssemblyLinearVelocity = snap.vel or Vector3.zero end)
         end
     end
-    shared.PursuitMarioReg[character] = { mode = mode, kill = PK.kill, luigi = PK.luigi, kit = PK.kit, stant = PK.stant, noah = PK.noah, niko = PK.niko, smgyan = PK.smgyan, snapshot = PK.snapshot,
+    shared.PursuitMarioReg[character] = { mode = mode, kill = PK.kill, avatar = PK.avatar, luigi = PK.luigi, kit = PK.kit, stant = PK.stant, noah = PK.noah, niko = PK.niko, smgyan = PK.smgyan, snapshot = PK.snapshot,
         -- dev clone: make a puppet Mario play one of his own moves for a moment
         devAct = function(anim, dur, face) _M.devAct = { anim = anim, untilT = os.clock() + (dur or 0.5), face = face or 7, fresh = true } end }
     if not PK.netpeer and shared.M64Multiplayer then
         local net = shared.M64Multiplayer
         net.initAnimations(_M.MAP)
         net.bindLocal(character, PK.snapshot, function()
+                if PK.avatar then return 7 end
                 if PK.luigi then return 1 end
                 if PK.kit then return 2 end
                 if PK.niko then return 6 end
@@ -15841,7 +16002,7 @@ local function tick()
         if not PC.Enabled then want = "play"
         elseif g then want = PC.Playable and "play" or "puppet" end
         local cur = REG[char]
-        if cur and (cur.mode ~= want or cur.luigi ~= (PC.Luigi == true) or cur.kit ~= (PC.Kit == true and PC.Luigi ~= true) or cur.stant ~= (PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.noah == true) ~= (PC.Noah == true and PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.niko == true) ~= (PC.Niko == true and PC.Noah ~= true and PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.smgyan == true) ~= (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true)) then
+        if cur and (cur.mode ~= want or cur.luigi ~= (PC.Luigi == true) or cur.kit ~= (PC.Kit == true and PC.Luigi ~= true) or cur.stant ~= (PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.noah == true) ~= (PC.Noah == true and PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.niko == true) ~= (PC.Niko == true and PC.Noah ~= true and PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.smgyan == true) ~= (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true) or (cur.avatar == true) ~= (PC.Default == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true and PC.SMGyan ~= true)) then
             local snap = want and cur.snapshot and cur.snapshot()
             if snap then
                 -- freeze the player while the other character is built; the new one restores the action
@@ -15898,7 +16059,7 @@ local function tick()
                 if cur and (not want or cur.luigi ~= (PC.Luigi == true)
                         or cur.kit ~= (PC.Kit == true and PC.Luigi ~= true)
                         or cur.stant ~= (PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.noah == true) ~= (PC.Noah == true and PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true) or (cur.niko == true) ~= (PC.Niko == true and PC.Noah ~= true and PC.Stant == true and PC.Luigi ~= true and PC.Kit ~= true and PC.SMGyan ~= true)
-                        or (cur.smgyan == true) ~= (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true)) then
+                        or (cur.smgyan == true) ~= (PC.SMGyan == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true) or (cur.avatar == true) ~= (PC.Default == true and PC.Luigi ~= true and PC.Kit ~= true and PC.Stant ~= true and PC.SMGyan ~= true)) then
                     cur.kill()
                     cur = nil
                 end
