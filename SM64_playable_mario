@@ -1,4 +1,4 @@
-shared.M64Build = "20261215-86" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261215-87" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -2596,7 +2596,7 @@ _M.RB64 = {
             local s = (p.size.X * S) / avH
             local clone = handle:Clone()
             for _, d in ipairs(clone:GetDescendants()) do
-                if d:IsA("LuaSourceContainer") or d:IsA("TouchTransmitter") then d:Destroy() end
+                if d:IsA("LuaSourceContainer") or d:IsA("TouchTransmitter") or d:IsA("JointInstance") or d:IsA("WeldConstraint") then d:Destroy() end -- (the copy must NOT stay welded to your real head: that dragged the whole model there)
             end
             local tr = PK.origT[handle]
             if tr == nil then tr = handle.Transparency end
