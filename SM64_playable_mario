@@ -1,4 +1,7 @@
-shared.M64Build = "20261215-88" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261226-89" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+-- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
+-- (this player stays Steve, no menu, no camera, nothing is sent).
+local RENDER_ONLY = shared.M64RenderOnly == true
 shared.M64UpdateURL = shared.M64UpdateURL or "https://raw.githubusercontent.com/yansmg3-a11y/sm64_roblox_dev/main/SM64_playable_mario"
 pcall(function() if shared.M64MainConn then shared.M64MainConn:Disconnect(); shared.M64MainConn = nil end end) -- a re-run / update replaces the old copy's respawn hook
 -- built-in R6 movement fix (from the R6 patch): switches itself on ONLY for R6 characters, does nothing on R15
@@ -198,7 +201,7 @@ end
 -- (the "got star" move). Set SHOW_LOAD_POPUP to false to turn it off. Needs Allow Mesh / Image APIs for the pictures
 -- (without it a red "M" badge and a star symbol are shown instead).
 do
-    local SHOW_LOAD_POPUP = true
+    local SHOW_LOAD_POPUP = not RENDER_ONLY
     if SHOW_LOAD_POPUP then
         task.spawn(function()
                 local okP, errP = pcall(function()
@@ -1861,6 +1864,27 @@ _M.RB64 = {
     local overlapParams = OverlapParams.new()
     overlapParams.FilterType = Enum.RaycastFilterType.Exclude
     overlapParams.FilterDescendantsInstances = { character }
+    if not PK.puppet then -- next to Minecraft players his wall and floor checks only see solid things (mobs, water and grass are not)
+        task.spawn(function()
+            while not PK.killed do
+                rayParams.RespectCanCollide = shared.SteveBridge ~= nil
+                task.wait(0.5)
+            end
+        end)
+        local rising, bumped = 0, 0
+        _M.bumpConn = game:GetService("RunService").Heartbeat:Connect(function(dt) -- jumping into a Minecraft block from below
+            if PK.killed then _M.bumpConn:Disconnect() return end
+            local mc = shared.SteveBridge
+            if not mc then return end
+            rising = root.AssemblyLinearVelocity.Y > 8 and 0.1 or rising - dt
+            if rising <= 0 or os.clock() - bumped < 0.35 or (shared.M64Opts or {}).mcBreak == false then return end
+            local hit = workspace:Raycast(root.Position, Vector3.new(0, CFG.ModelHeight - 3 + 1.2, 0), rayParams)
+            if hit and hit.Normal.Y < -0.7 then
+                bumped = os.clock()
+                pcall(mc.bump, hit.Position)
+            end
+        end)
+    end
     _M.B64 = {}
     do
         local B = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -4528,7 +4552,7 @@ _M.RB64 = {
     end
     -- CONTROLLER: B / X (attack), Y (grab) and R1 (wave) belong to Mario. The game's own bindings on those buttons (for example an
     -- Emotes menu) are blocked while Mario is playing, so punching someone no longer opens the game's emotes. Mario still gets the press.
-    do
+    if not PK.puppet then
         local CASp = game:GetService("ContextActionService")
         local GSp = game:GetService("GuiService")
         pcall(function()
@@ -4540,7 +4564,7 @@ _M.RB64 = {
     end
     -- ROBLOX'S OWN EMOTES WHEEL: switched off while the script runs (it kept opening on the controller attack buttons).
     -- It is put back when the script stops.
-    do
+    if not PK.puppet then
         local SG = game:GetService("StarterGui")
         shared.M64EmoteWheelRestore = function()
             pcall(function() SG:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, true) end)
@@ -5266,7 +5290,7 @@ _M.RB64 = {
         }
         tg.Enabled = false -- the gray buttons now live in the SM64 menu
     end
-    do -- FREE THIRD-PERSON CAMERA: SM64 menu > "Free camera", or press V. Orbit (right mouse / one finger / right stick), zoom (wheel / pinch), no zoom limit, no wall push-in.
+    if not PK.puppet then -- (only for MY Mario: this code also runs for every other player, and their copy used to take over my camera) FREE THIRD-PERSON CAMERA: SM64 menu > "Free camera", or press V. Orbit (right mouse / one finger / right stick), zoom (wheel / pinch), no zoom limit, no wall push-in.
         local okFC, errFC = pcall(function()
             local FC = { on = false, yaw = 0, pitch = -0.25, dist = 14, focus = nil, rmb = false, pinching = false, pinch0 = nil, touches = {}, conns = {} }
             local function rot(dx, dy)
@@ -5391,7 +5415,7 @@ _M.RB64 = {
         end)
         if not okFC then warn("[Mario64] free camera failed: " .. tostring(errFC)) end
     end
-    do -- SM64 CAMERA (menu > "SM64 Camera"): the camera of the real game. It does not stick to Mario: it TRAILS him (he can run away until the
+    if not PK.puppet then -- (only for MY Mario, see above) SM64 CAMERA (menu > "SM64 Camera"): the camera of the real game. It does not stick to Mario: it TRAILS him (he can run away until the
        -- camera is a set distance behind, then it follows), swings round behind him when he runs, stays low while he jumps (it only follows his
        -- height when he leaves its window or lands), and backs away when he runs at it. Arrow keys / right mouse / right stick turn it (C buttons).
         local okSC, errSC = pcall(function()
@@ -5509,6 +5533,7 @@ _M.RB64 = {
                         if pl.Character and pl.Character ~= character then ign[#ign + 1] = pl.Character end
                     end
                     rayP.FilterDescendantsInstances = ign
+                    rayP.RespectCanCollide = shared.SteveBridge ~= nil -- Minecraft players, mobs and water are not walls
                 end
                 local want = SC.pos
                 local fullV = SC.pos - f
@@ -5555,7 +5580,7 @@ _M.RB64 = {
                         local lv = -cam.CFrame.LookVector
                         local fl = Vector3.new(lv.X, 0, lv.Z)
                         if fl.Magnitude > 0.05 then dirH = fl.Unit end
-                        SC.prevFov = cam.FieldOfView
+                        SC.prevFov = shared.M64Battle and shared.M64Battle.fovOn and shared.M64Battle.baseFov or cam.FieldOfView -- (not the zoom of a drum beat)
                     end
                     SC.hy = math.sin(SC.pitch) * SC.dist
                     SC.pos = f + dirH * (SC.dist * math.cos(SC.pitch)) + Vector3.new(0, SC.hy, 0)
@@ -5573,7 +5598,8 @@ _M.RB64 = {
                     pcall(function() UIS.MouseBehavior = character:GetAttribute("M64ShiftLock") and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default end)
                 end
             end
-            shared.M64Sm64CamToggle = function() setOn(not SC.on) end
+            local toggle = function() setOn(not SC.on) end
+            shared.M64Sm64CamToggle = toggle
             -- the yellow C buttons, like SM64's Lakitu camera: left / right = turn in 30 degree steps (buzz at the end),
             -- down = zoom out (or leave C-UP look), up = zoom back in (or C-UP look)
             shared.M64CamZoom = function(v) if SC.on then SC.zoomT = v; SC.zlv = 0 end end -- pause screen: (NORMAL) / (UP-CLOSE)
@@ -5651,11 +5677,13 @@ _M.RB64 = {
                 end
             end)
             local function destroy()
-                unbind()
+                -- (after a respawn or a second run the new Mario's camera is already on: an old Mario must not switch that one off)
+                local mine = shared.M64Sm64CamToggle == toggle
+                if mine then unbind() end
                 SC.on = false
                 for _, cn in ipairs(SC.conns) do pcall(function() cn:Disconnect() end) end
                 table.clear(SC.conns)
-                if shared.M64Sm64CamToggle then shared.M64Sm64CamToggle = nil end
+                if mine then shared.M64Sm64CamToggle = nil end
             end
             con(character.AncestryChanged, function(_, parent) if parent == nil then destroy() end end)
             local prevKill = PK.fxKill
@@ -5665,7 +5693,7 @@ _M.RB64 = {
         end)
         if not okSC then warn("[Mario64] SM64 camera failed: " .. tostring(errSC)) end
     end
-    do -- SIGNS (SM64): stand in front of a sign MODEL (any model / part with "sign" in its name that has a text on it) and press B:
+    if not PK.puppet then -- (only for MY Mario) SIGNS (SM64): stand in front of a sign MODEL (any model / part with "sign" in its name that has a text on it) and press B:
        -- the camera comes in close behind Mario's head and a text box opens at the top left (typewriter text, bouncing arrow). Any button closes it.
         local okSG, errSG = pcall(function()
             local Players = game:GetService("Players")
@@ -5968,9 +5996,9 @@ _M.RB64 = {
         return hp > 0 and math.ceil(hp * 8 - 1e-4) <= 2
     end
     -- call this when Mario gets a coin / heart etc: shared.M64Heal(amount in health points)
-    shared.M64Heal = function(n)
+    if not PK.puppet then shared.M64Heal = function(n)
         pcall(function() humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + (n or humanoid.MaxHealth * 0.25)) end)
-    end
+    end end
     CFG.FirstPerson = function()
         if _M.lookOn then return true end
         local cam = workspace.CurrentCamera
@@ -6308,9 +6336,13 @@ _M.RB64 = {
             local net = shared.M64Multiplayer
             if net and net.peers[target] and net.peers[target].mario then
                 net.sendAttack(target, dmg, kind)
+            elseif net and net.isSteve(target) then
+                net.sendSteveAttack(target, dmg, root.Position)
             end
             return
         end
+        -- a Minecraft mob: 20 health points = a full player, so a punch (8) is 4 and a ground pound (25) 12.5
+        if shared.SteveBridge and shared.SteveBridge.hit(model, dmg / 2, root.Position) then return end
         local remote = _M.ReplicatedStorage:FindFirstChild("MarioHit")
         if remote and remote:IsA("RemoteEvent") then
             remote:FireServer(h, kind, dmg)
@@ -6342,6 +6374,18 @@ _M.RB64 = {
         local topY = feetY + HB.h * u
         local fwd = dirOf(faceYaw)
         local seen = {}
+        local mc = shared.SteveBridge
+        if mc and not hitSet[mc] then -- once per move: a punch presses a Minecraft button / door / note block or wears a block down, a pound cracks the block under him
+            hitSet[mc] = true
+            if kind == "pound" then
+                -- (he falls so fast that he is still a few studs up in the frame he lands)
+                local under = workspace:Raycast(mpos, Vector3.new(0, -14, 0), rayParams)
+                if under and (shared.M64Opts or {}).mcBreak ~= false then pcall(mc.pound, under.Position, dmg) end
+            elseif kind == "punch" or kind == "kick" or kind == "air" then 
+                local okMC, hitMC = pcall(mc.strike, mpos, fwd, (shared.M64Opts or {}).mcBreak ~= false and dmg or nil)
+                if okMC and hitMC then _M.recoilAt = os.clock(); _M.recoil = 0 end -- he keeps standing at the block he is mining (no bounce off it)
+            end
+        end
         for _, p in ipairs(workspace:GetPartBoundsInRadius(mpos, reach + 8, overlapParams)) do
             local m = p:FindFirstAncestorOfClass("Model")
             if m and not seen[m] then
@@ -6559,6 +6603,7 @@ _M.RB64 = {
     local function isNPC(m)
         if not m or m == character then return false end
         if _M.Players:GetPlayerFromCharacter(m) then return false end
+        if shared.SteveBridge and shared.SteveBridge.owns(m) then return false end -- Minecraft mobs are moved by their own script
         local h = m:FindFirstChildOfClass("Humanoid")
         return h ~= nil and h.Health > 0 and m:FindFirstChild("HumanoidRootPart") ~= nil
     end
@@ -7696,7 +7741,7 @@ _M.RB64 = {
                     hitbox(front(2.4), CFG.PunchRadius, CFG.Damage[kind], kind)
                 end
                 do -- punching or kicking a wall: he goes backwards for a bit (no bonk, the attack animation keeps playing)
-                    local wh = stateTime > 0.05 and os.clock() - (_M.recoilAt or -9) > 0.6 and wallRay(dirOf(faceYaw), 2.6)
+                    local wh = stateTime > 0.08 and os.clock() - (_M.recoilAt or -9) > 0.6 and wallRay(dirOf(faceYaw), 2.6)
                     if wh and flat(wh.Normal).Magnitude > 0.1 and dirOf(faceYaw):Dot(-flat(wh.Normal).Unit) > 0.5 then
                         _M.recoilAt = os.clock()
                         _M.recoil, _M.recoilV = 0.28, 14
@@ -10621,6 +10666,9 @@ _M.RB64 = {
                 { "Nintendo Pad Layout", function() return opts.nintendoPad == true end, function() opts.nintendoPad = not (opts.nintendoPad == true) end, nil, function() return (opts.nintendoPad == true) and "Controller:  Nintendo layout  (right button = jump, bottom button = punch)" or "Controller:  Xbox layout  (A / bottom = jump, X or B = punch)" end },
                 { "Credits", function() return true end, function() end, nil, function() return "Credits:  Multiplayer by Error101_s  |  Kick animation by rainbownoob127 / gildedcore127 (SUPER PLATFORMER 64)" end, _M.MUS.blue },
                 { "Combat Mode", function() return opts.combat ~= false end, function() opts.combat = not (opts.combat ~= false) end, nil, function() return (opts.combat ~= false) and "Combat Mode:  ON  (punches, kicks and pounds hurt)" or "Combat Mode:  OFF  (nobody is hurt by Mario's moves)" end },
+                { "See Minecraft Players", function() return opts.mcView ~= false end, function() opts.mcView = not (opts.mcView ~= false); local n = shared.M64Multiplayer; if n and opts.mcView == false then n.steveOff() end end, nil, function() return (opts.mcView ~= false) and "Minecraft Players:  ON  (their world, blocks and mobs are shown; loads when one is here)" or "Minecraft Players:  OFF" end },
+                { "  PvP With Minecraft", function() return opts.mcPvp ~= false end, function() opts.mcPvp = not (opts.mcPvp ~= false) end, function() return opts.mcView ~= false end, function() return (opts.mcPvp ~= false) and "PvP With Minecraft:  ON  (Mario and Minecraft players can hurt each other)" or "PvP With Minecraft:  OFF" end },
+                { "  Break Blocks", function() return opts.mcBreak ~= false end, function() opts.mcBreak = not (opts.mcBreak ~= false) end, function() return opts.mcView ~= false end, function() return (opts.mcBreak ~= false) and "Break Blocks:  ON  (punch, kick, jump into or ground pound Minecraft blocks)" or "Break Blocks:  OFF" end },
                 { "Battle Music", function() return opts.battleMusic ~= false end, function() opts.battleMusic = not (opts.battleMusic ~= false); local B = shared.M64Battle; if B and opts.battleMusic ~= false then B.prepare() end end, nil, function() local B = shared.M64Battle; if opts.battleMusic == false then return "Battle Music:  off" end if not B then return "Battle Music:  on  (needs multiplayer)" end return "Battle Music:  " .. (B.status ~= "" and B.status or "on") end, _M.MUS.blue },
                 { "  Battle Shake", function() return (shared.M64Battle and shared.M64Battle.shake or 1) > 0 end, function() local B = shared.M64Battle; if B then local v = { 0, 0.5, 1, 1.6 }; local i = 1; for k, x in ipairs(v) do if x == B.shake then i = k end end; B.shake = v[i % #v + 1] end end, function() return opts.battleMusic ~= false end, function() local B = shared.M64Battle; local sh = B and B.shake or 1; return "Beat screen shake:  " .. (sh == 0 and "off" or (sh < 1 and "low" or (sh > 1 and "high" or "normal"))) .. "  (tap = change)" end, _M.MUS.blue },
                 { "Dev Screen", function() return opts.dev == true end, function() opts.dev = not (opts.dev == true) end },
@@ -12886,7 +12934,7 @@ _M.RB64 = {
                 end)
         end)() end
     -- and a small tag shows what the button does. Turn it off in the SM64 menu: "N64 Controller Display".
-    do (function()
+    if not PK.puppet then (function()
                 local opts = shared.M64Opts or {}
                 local myConns = {}
                 local function track(c) myConns[#myConns + 1] = c return c end
@@ -13631,7 +13679,7 @@ _M.RB64 = {
         end
     end
 
-    do -- MINI SCREENS (picture in picture). BODY screen: the whole Mario doing whatever he is doing, shown in first person / head-look. HEAD screen: his head from the front, shown while you look around with C-up.
+    if not PK.puppet then -- (only for MY Mario) MINI SCREENS (picture in picture). BODY screen: the whole Mario doing whatever he is doing, shown in first person / head-look. HEAD screen: his head from the front, shown while you look around with C-up.
         local okPiP, errPiP = pcall(function()
             local pg = player:WaitForChild("PlayerGui", 10)
             if not pg then return end
@@ -14610,7 +14658,10 @@ local REG = shared.PursuitMarioReg
 -- Multiplayer by Error101_s
 -- Animation tracks carry compact peer messages. Game damage remains server-owned.
 do
+    -- a second run / an update: two copies would both send on the same animation tracks
+    if shared.M64Multiplayer and shared.M64Multiplayer.stop then pcall(shared.M64Multiplayer.stop) end
     local Net = {
+        steve = {}, -- players who run the Minecraft Steve script
         peers = {},
         renderers = {},
         history = {},
@@ -14688,9 +14739,16 @@ do
         local me = ch and ch:FindFirstChild("HumanoidRootPart")
         if not me then return nil end
         local best
+        local rivals = {}
         for _, peer in pairs(Net.peers) do
-            if peer.mario and not (peer.settings and peer.settings.combatOff) then
-                local pc = peer.player and peer.player.Character
+            if peer.mario and not (peer.settings and peer.settings.combatOff) then rivals[#rivals + 1] = peer.player end
+        end
+        if (shared.M64Opts or {}).mcPvp ~= false then
+            for p in pairs(Net.steve) do if Net.isSteve(p) then rivals[#rivals + 1] = p end end
+        end
+        for _, rival in ipairs(rivals) do
+            do
+                local pc = rival.Character
                 local pr = pc and pc:FindFirstChild("HumanoidRootPart")
                 local ph = pc and pc:FindFirstChildOfClass("Humanoid")
                 if pr and ph and ph.Health > 0 then
@@ -14765,12 +14823,13 @@ do
             local lch = game:GetService("Players").LocalPlayer.Character
             local lh = lch and lch:FindFirstChildOfClass("Humanoid")
             if lh then
+                local rest = lch:GetAttribute("M64ShiftLock") and Vector3.new(1.8, 0.4, 0) or Vector3.zero -- (every beat used to undo shift lock's offset)
                 if k > 0.001 then
                     B.offOn = true
-                    lh.CameraOffset = Vector3.new(0, -0.18 * k, 0)
+                    lh.CameraOffset = rest + Vector3.new(0, -0.18 * k, 0)
                 elseif B.offOn then
                     B.offOn = false
-                    lh.CameraOffset = Vector3.zero
+                    lh.CameraOffset = rest
                 end
             end
             if B.appliedFov and math.abs(cam.FieldOfView - B.appliedFov) > 0.02 then B.baseFov = cam.FieldOfView end -- somebody else changed the FOV
@@ -14792,9 +14851,10 @@ do
     end
     pcall(function() game:GetService("RunService"):UnbindFromRenderStep("M64BattleBeat") end)
     -- runs just after Roblox's camera, so the movement is added on top of the normal camera
-    game:GetService("RunService"):BindToRenderStep("M64BattleBeat", Enum.RenderPriority.Camera.Value + 1, function(dt) pcall(Net.battle.step, dt) end)
+    if not RENDER_ONLY then game:GetService("RunService"):BindToRenderStep("M64BattleBeat", Enum.RenderPriority.Camera.Value + 1, function(dt) pcall(Net.battle.step, dt) end) end
     task.defer(function()
         task.wait(3)
+        if RENDER_ONLY then return end
         if (shared.M64Opts or {}).battleMusic ~= false then Net.battle.prepare() end
     end)
 
@@ -14925,6 +14985,107 @@ do
         end)
     end
 
+    -- ---------- Minecraft Steve ----------
+    -- Steve players send on the same animation tracks, but scrambled, so this script cannot read them. It only notices them. Then it runs
+    -- the Steve script in view-only mode: that one reads and draws their world here and leaves this player alone. What Mario does to
+    -- them, their blocks and their mobs goes out with Mario's own messages.
+    local STEVE_ATTACK, STEVE_SET, STEVE_BREAK = 7, 3, 4
+    local STEVE_URL = "https://protect.blackair.dev/api/v1/load/d039c0b7-e5f4-4ad6-81c5-ac8c753cb95e"
+    function Net.isSteve(p)
+        local st = Net.steve[p]
+        return st ~= nil and st.n >= 8 and os.clock() - st.at < 10
+    end
+    function Net.steveFrame(p, signature)
+        local st = Net.steve[p]
+        if not st then st = { n = 0, at = 0 }; Net.steve[p] = st end
+        if st.signature == signature then return end
+        st.signature, st.n, st.at = signature, st.n + 1, os.clock()
+        if st.n >= 8 then Net.steveSeen() end
+    end
+    function Net.steveSeen()
+        if RENDER_ONLY or Net.steveOn or (shared.M64Opts or {}).mcView == false or os.clock() < (Net.nextSteve or 0) then return end
+        Net.nextSteve = os.clock() + 60 -- a failed download is tried again after a minute
+        if rawget(_G, "SteveWorld") then return end
+        Net.steveOn = true
+        task.spawn(function()
+            local url = shared.M64SteveUrl or STEVE_URL -- shared.M64SteveUrl = "" uses a file from the executor's workspace folder
+            local src
+            if url ~= "" then pcall(function() src = game:HttpGet(url) end) end
+            if not src and isfile and readfile then
+                for _, f in ipairs({ "SteveDev/steve.luau", "Minecraft Steve.luau", "Minecraft Steve" }) do
+                    local okF, has = pcall(isfile, f)
+                    if okF and has then src = readfile(f) break end
+                end
+            end
+            local fn = Net.active and src and loadstring(src, "@Steve")
+            if not fn then Net.steveOn = false return end
+            shared.SteveObserver = true
+            local ok, e = pcall(fn)
+            if not ok then
+                Net.steveOff()
+                warn("[Mario64] the Minecraft world could not be shown: " .. tostring(e))
+            end
+        end)
+    end
+    function Net.steveOff()
+        if not Net.steveOn then return end
+        Net.steveOn = false
+        shared.SteveObserver, shared.SteveBridge = nil, nil
+        local ps = localPlayer:FindFirstChildOfClass("PlayerScripts")
+        local runtime = ps and ps:FindFirstChild("SteveClientRuntime")
+        local stop = runtime and runtime:FindFirstChild("Stop")
+        if stop then stop:Fire() end
+        Net.nextSteve = 0
+    end
+    local function steveFights()
+        local o = shared.M64Opts or {}
+        return o.combat ~= false and o.mcPvp ~= false
+    end
+    -- damage in percent of Mario's health; Steve has 20 health points: a punch (8) = 1.6, a ground pound (25) = 5
+    function Net.sendSteveAttack(victim, damage, from)
+        if not Net.active or RENDER_ONLY or not steveFights() then return end
+        local vc = victim.Character
+        local vr = vc and vc:FindFirstChild("HumanoidRootPart")
+        if not vr then return end
+        local dir = vr.Position - from
+        local bytes = {}
+        local id = victim.UserId
+        for j = 4, 0, -1 do bytes[#bytes+1] = math.floor(id/256^j)%256 end
+        u16(bytes, math.clamp(math.floor(damage / 100 * 20 * 10 + 0.5), 0, 65535))
+        bytes[#bytes+1] = math.floor((math.atan2(dir.X, dir.Z) / (2*math.pi) + 0.5) * 255 + 0.5) % 256
+        nonce = (nonce+1)%256
+        bytes[#bytes+1] = nonce
+        enqueue(STEVE_ATTACK, bytes, nil, true)
+        task.delay(0.16, function() if Net.active then enqueue(STEVE_ATTACK, bytes, nil, true) end end)
+    end
+    if not RENDER_ONLY then
+        -- called by the Steve script: a door Mario opened, a block he broke, a mob he hit
+        shared.M64SteveCarry = function(msgType, data)
+            if not Net.active then return end
+            enqueue(msgType, data, nil, true)
+            if msgType == STEVE_SET or msgType == STEVE_BREAK then
+                local again = table.clone(data)
+                again[#again] = 6 -- the last byte is the age in tenths of a second
+                task.delay(0.6, function() if Net.active then enqueue(msgType, again) end end)
+            end
+        end
+        -- called by the Steve script: damage in Minecraft health points. From a player: 60% of that share of Mario's health and never more
+        -- than a ground pound (25%). From lava, cactus or an explosion (no player): the whole share, at most half.
+        local lastSteveHit = -10
+        shared.M64SteveHurt = function(damage, direction, from)
+            if not Net.active or from and not steveFights() then return end
+            local char = localPlayer.Character
+            local victim = char and char:FindFirstChildOfClass("Humanoid")
+            local victimRoot = char and char:FindFirstChild("HumanoidRootPart")
+            if not victim or not victimRoot or victim.Health <= 0 or os.clock() - lastSteveHit < 0.4 then return end
+            lastSteveHit = os.clock()
+            local share = from and math.min(0.25, damage / 20 * 0.6) or math.min(0.5, damage / 20)
+            victim:TakeDamage(share * victim.MaxHealth)
+            local push = Vector3.new(direction.X, 0, direction.Z)
+            if push.Magnitude > 0.01 then victimRoot.AssemblyLinearVelocity = push.Unit * 30 + Vector3.new(0, 20, 0) end
+        end
+    end
+
     local function disconnectTracks()
         for _, t in ipairs(tracks) do pcall(function() t:Stop(0) end) end
         tracks = {}
@@ -15019,7 +15180,7 @@ do
         local s1, s2 = 1, 0
         for j = 1, 2+FRAME_DATA_BYTES do s1 = (s1+bytes[j])%255
             s2 = (s2+s1)%255 end
-        if s1 ~= bytes[FRAME_DATA_BYTES+3] or s2 ~= bytes[FRAME_DATA_BYTES+4] then return nil end
+        if s1 ~= bytes[FRAME_DATA_BYTES+3] or s2 ~= bytes[FRAME_DATA_BYTES+4] then return nil, table.concat(bytes, ",") end
         return bytes
     end
 
@@ -15263,7 +15424,8 @@ do
         end
     end
     local function pollPeer(player)
-        local raw = receiveFrame(player)
+        local raw, unreadable = receiveFrame(player)
+        if raw then Net.steve[player] = nil elseif unreadable then Net.steveFrame(player, unreadable) end
         if not raw then
             local peer = Net.peers[player]
             if peer and os.clock()-(peer.seen or 0)>10 then removePeer(player) end
@@ -15365,13 +15527,15 @@ do
     local nextPeerScan, nextHello = 0, 0
     Net.connections[#Net.connections+1] = RunService.Heartbeat:Connect(function()
             if not Net.active then return end
-            if os.clock() >= nextHello then
-                nextHello = os.clock()+2
-                enqueue(HELLO, {77, 54, 3}, nil, true)
+            if not RENDER_ONLY then -- inside the Steve script the tracks belong to Steve: this side only listens
+                if os.clock() >= nextHello then
+                    nextHello = os.clock()+2
+                    enqueue(HELLO, {77, 54, 3}, nil, true)
+                end
+                publishSettings()
+                publishPose()
+                publishFrame()
             end
-            publishSettings()
-            publishPose()
-            publishFrame()
             if os.clock()<nextPeerScan then return end
             nextPeerScan = os.clock()+0.04
             for _, p in ipairs(Players:GetPlayers()) do
@@ -15382,7 +15546,7 @@ do
             disconnectTracks()
             nextPose = 0
     end)
-    Net.connections[#Net.connections+1] = Players.PlayerRemoving:Connect(removePeer)
+    Net.connections[#Net.connections+1] = Players.PlayerRemoving:Connect(function(p) removePeer(p); Net.steve[p] = nil end)
     Net.connections[#Net.connections+1] = localPlayer.CharacterAdded:Connect(function()
             disconnectTracks()
             Net.localCharacter = nil
@@ -15398,8 +15562,8 @@ do
         font = Enum.Font.Garamond, textSize = 20, maxWidth = 240,
         minTime = 3, maxTime = 8, maxChars = 120,  -- seconds a bubble stays (longer messages stay longer), and the longest message shown
         hideRobloxBubbles = false,                 -- true = turn off Roblox's own bubbles on YOUR screen so you never see two bubbles
-        button = true,                             -- the 💬 button (left edge of the screen); false = hide it
-        key = Enum.KeyCode.T,                      -- opens / closes the phrase menu (nil = no key)
+        button = not RENDER_ONLY,                  -- the 💬 button (left edge of the screen); false = hide it
+        key = not RENDER_ONLY and Enum.KeyCode.T or nil, -- opens / closes the phrase menu (nil = no key)
         -- the phrases in the menu. Everybody's script must have the SAME list in the SAME order: only the number is sent.
         -- Add new phrases at the END so older copies of the script keep working.
         PHRASES = {
@@ -15710,6 +15874,8 @@ do
         if not Net.active then return end
         Net.active = false
         disconnectTracks()
+        pcall(Net.steveOff)
+        if not RENDER_ONLY then shared.M64SteveCarry, shared.M64SteveHurt = nil, nil end
         for _, c in ipairs(Net.connections) do pcall(function() c:Disconnect() end) end
         pcall(Net.battle.shutdown)
         pcall(Net.chat.clear)
@@ -16174,7 +16340,7 @@ local function buildMenu()
     end)
     refreshMenu()
 end
-task.spawn(function() pcall(buildMenu) end)
+if not RENDER_ONLY then task.spawn(function() pcall(buildMenu) end) end
 
 local unknownSince = nil
 local function tick()
@@ -16192,7 +16358,7 @@ local function tick()
     if g == nil then g = PC.UnknownIsGame end
     -- my own character
     local char = localPlayer.Character
-    if char and char.Parent and char:FindFirstChildOfClass("Humanoid") then
+    if char and char.Parent and char:FindFirstChildOfClass("Humanoid") and not RENDER_ONLY then
         local want = nil
         if not PC.Enabled then want = "play"
         elseif g then want = PC.Playable and "play" or "puppet" end
@@ -16241,7 +16407,7 @@ local function tick()
             end
         end
     end
-    for m in pairs(tracked) do
+    for m in pairs(RENDER_ONLY and {} or tracked) do
         if not m:IsDescendantOf(workspace) then
             if REG[m] then REG[m].kill() end
             tracked[m] = nil
@@ -16265,7 +16431,7 @@ local function tick()
             end
         end
     end
-    pcall(iconSweep)
+    if not RENDER_ONLY then pcall(iconSweep) end
     if refreshMenu then pcall(refreshMenu) end
 end
 local lastEnabled = PC.Enabled
@@ -16281,7 +16447,7 @@ PC.Refresh = function()
     end)
 end
 task.spawn(function()
-        while true do
+        while not (RENDER_ONLY and not shared.M64Multiplayer) do -- (view-only: ends with the Steve script)
             task.wait(0.5)
             local ok, e = pcall(tick)
             if not ok then reportError("Pursuitcore error: " .. tostring(e)) end
