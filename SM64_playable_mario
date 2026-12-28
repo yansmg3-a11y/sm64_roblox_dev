@@ -1,4 +1,4 @@
-shared.M64Build = "20261227-116" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261228-118" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -510,7 +510,7 @@ if not PC or PC.version ~= 4 then
         Noah = false,            -- true (together with Stant) = play as Noah, the cat (SM64 menu > Play as Noah)
         Niko = false,            -- true (together with Stant) = play as Niko from OneShot (SM64 menu > Play as Niko)
         RB64 = false,            -- true = play as the smooth Roblox 64 model wearing YOUR avatar's skin and clothes (SM64 menu > Play as Roblox 64)
-        Default = true,          -- true = play as your own Roblox avatar on Mario's body (SM64 menu > Default Character)
+        Default = false,         -- true = play as your own Roblox avatar on Mario's body (SM64 menu > Default Character)
         SwapDante = true,        -- Dante becomes Mario
         SwapPartyPony = true,    -- Party Pony (the Terminator / killer) becomes Mario
         SwapTerminators = false, -- true = EVERY Terminator / killer becomes Mario, not only Party Pony
@@ -9468,6 +9468,151 @@ end
             return false
         end
 
+        -- ===== TAS BOT (menu "TAS Bot", Extra): presses the stick and buttons on every 30 Hz tick to freerun like a tool-assisted run.
+        -- It only "reads" the world with rays: floor(x,y,z) -> height | nil, ray(x,y,z, dirX,dirZ, range) -> distance | nil (SM64 units)
+        local function tasBot(floor, ray)
+            local bot = {}
+            local yaw, plan, combo, heldA, air, last, still, wait, was = nil, nil, 0, false, 0, nil, 0, 0, nil
+            local PI = math.pi
+            local function sn(a) return math.sin(a * PI / 32768) end
+            local function cs(a) return math.cos(a * PI / 32768) end
+            local function s16(a) return (a + 32768) % 65536 - 32768 end
+            local function free(m, a, h, range) return ray(m.x, m.y + h, m.z, sn(a), cs(a), range) or range end
+            -- height of the floor "d" units ahead, compared with his feet (nil = a pit)
+            local function ground(m, a, d)
+                local y = floor(m.x + sn(a) * d, m.y + 500, m.z + cs(a) * d)
+                return y and y - m.y
+            end
+            local function score(m, a)
+                local s = math.min(free(m, a, 90, 2500), 2500)
+                for _, d in ipairs({ 250, 600, 1100 }) do
+                    if d < s + 100 then
+                        local g = ground(m, a, d)
+                        if not g or g < -1100 then s = math.min(s, d - 250) break end
+                    end
+                end
+                return s
+            end
+            local function steer(m, want)
+                if want then yaw = want return end
+                local here = score(m, yaw)
+                if here > 900 then return end
+                local best, pick = here, yaw
+                for _, off in ipairs({ 0x1000, -0x1000, 0x2000, -0x2000, 0x3000, -0x3000, 0x4000, -0x4000, 0x6000, -0x6000, 0x8000 }) do
+                    local a = s16(yaw + off)
+                    local v = score(m, a) - math.abs(off) / 64 + math.random(0, 60)
+                    if v > best then best, pick = v, a end
+                end
+                yaw = pick
+            end
+            function bot.reset() yaw, plan, combo, heldA, air, last, still, wait, was = nil, nil, 0, false, 0, nil, 0, 0, nil end
+            -- m = the engine's Mario, want = the way the player pushes (nil = the bot chooses)
+            function bot.step(m, want)
+                local X = m.X
+                yaw = yaw or m.fy
+                local act = m.action
+                if act ~= was then was, wait = act, 0 else wait += 1 end
+                local a, b, z, mag = false, false, false, 1
+                local inAir, water = bit32.band(act, 0x800) ~= 0, bit32.band(act, 0x2000) ~= 0
+                air = inAir and air + 1 or 0
+                -- really stuck: turn round and flip out
+                if wait % 30 == 0 then
+                    if last and (m.x - last[1]) ^ 2 + (m.z - last[3]) ^ 2 + (m.y - last[2]) ^ 2 < 90 ^ 2 then still += 1 else still = 0 end
+                    last = { m.x, m.y, m.z }
+                end
+                if water then
+                    steer(m, want)
+                    local turn = s16(yaw - m.fy)
+                    local shore = free(m, m.fy, 60, 400) < 250
+                    a = (wait % 14) < 2 or shore and not heldA
+                    heldA = a
+                    return { x = math.clamp(-turn / 0x2000, -1, 1), y = m.y < m.water - 110 and -1 or (shore and -1 or 0), a = a, b = false, z = false, cam = 0 }
+                end
+                if act == X.LEDGE_GRAB then
+                    a = not heldA and wait >= 1
+                    yaw = m.fy
+                elseif act == X.AIR_HIT_WALL then
+                    a = not heldA -- wall kick on the first possible frame
+                elseif act == X.WALL_KICK_AIR then
+                    yaw = m.fy
+                    a = m.vy > 0
+                elseif act == X.DIVE_SLIDE or act == X.STOMACH_SLIDE or act == X.BUTT_SLIDE then
+                    a = not heldA and wait >= 1 -- rollout out of the slide
+                elseif inAir then
+                    if want then yaw = want end
+                    local high = m.y - m.floorY
+                    local ahead = free(m, m.fy, 60, 220)
+                    local rising = m.vy > 0
+                    a = rising and heldA -- held for full height, let go on the way down (the next press must be a new one)
+                    if ahead < 200 and not rising then a = false end
+                    if m.vy < -40 and high > 1100 and act ~= X.GROUND_POUND and act ~= X.DIVE then
+                        z = true -- ground pound: no fall damage
+                    elseif plan == "dive" and air >= 6 and m.vy < 8 and high > 80 and free(m, m.fy, 60, 1100) >= 1100
+                        and (act == X.JUMP or act == X.DOUBLE_JUMP or act == X.FREEFALL) and m.fv >= 28 then
+                        b, plan = true, nil
+                    elseif plan == "kick" and air >= 7 and act == X.JUMP and m.fv < 28 then
+                        b, plan = true, nil
+                    end
+                else
+                    steer(m, want)
+                    local pressA = not heldA
+                    local wall = free(m, yaw, 90, 2500)
+                    local g = wall < 320 and ground(m, yaw, wall + 45) or nil
+                    local near = ground(m, yaw, 140)
+                    local landing = bit32.band(act, 0xff) >= 0x70 and bit32.band(act, 0xff) <= 0x7a -- JUMP_LAND, DOUBLE_JUMP_LAND...
+                    if still >= 2 then
+                        -- blocked: backflip away, then a new direction
+                        z = true
+                        a = wait > 3 and pressA
+                        if act == X.BACKFLIP_LAND or wait > 12 then still = 0; yaw = s16(yaw + 0x8000 + math.random(-0x2000, 0x2000)) end
+                        mag = 0
+                    elseif act == X.CROUCH_SLIDE and free(m, m.fy, 90, 1000) >= 1000 then
+                        z = true
+                        a = pressA
+                    elseif landing and plan == "triple" and combo < 2 then
+                        a = pressA
+                        if a then combo += 1 end
+                    elseif wall < 260 and g and g > 90 then
+                        -- something to get on top of: a low one is a jump, a high one a side flip (turn back, then jump)
+                        if g < 330 then a, plan = pressA, "climb"
+                        elseif plan == "flip" then
+                            if act == X.TURNING_AROUND or act == X.FINISH_TURNING_AROUND then a = pressA end
+                        elseif m.fv > 16 and g < 640 then plan = "flip"; return { x = -sn(m.fy), y = cs(m.fy), a = false, b = false, z = false, cam = 0 }
+                        else a, plan = pressA, "climb" end
+                    elseif wall < 150 then
+                        a, plan = pressA, "wall" -- tall wall: jump into it and kick off
+                    elseif near and near < -150 and m.fv > 12 then
+                        a, plan = pressA, "leap" -- jump off the edge
+                    elseif act == X.WALKING and m.fv >= 24 and plan == nil then
+                        -- open floor: pick the next trick
+                        local far = ground(m, yaw, 900)
+                        local room = wall > 1700 and far and far > -700 and far < 250
+                        local pick = math.random(1, room and 4 or 2)
+                        if not room then plan = wall > 600 and "kick" or nil
+                        elseif pick <= 2 then plan = "long"
+                        elseif pick == 3 then plan, combo = "triple", 0
+                        else plan = "dive" end
+                    end
+                    if plan == "long" and act == X.WALKING then z = true end
+                    if (plan == "triple" and combo == 0 or plan == "dive" or plan == "kick") and act == X.WALKING and m.fv >= 26 then
+                        a = pressA
+                    end
+                    if landing and plan and not (plan == "triple" and combo < 2) then plan = nil end
+                    if (plan == "climb" or plan == "wall" or plan == "leap" or plan == "flip") and wait > 20 then plan = nil end
+                end
+                if act == X.LONG_JUMP or act == X.TRIPLE_JUMP or act == X.SIDE_FLIP then plan = nil end
+                heldA = a
+                return { x = sn(yaw) * mag, y = -cs(yaw) * mag, a = a, b = b, z = z, cam = 0 }
+            end
+            return bot
+        end
+        local bot = tasBot(
+            function(x, y, z) local fy, f = W.floor(x, y, z) return f and fy or nil end,
+            function(x, y, z, dx, dz, range)
+                local r = cast(Vector3.new(x, y, z) * U, Vector3.new(dx, 0, dz) * (range * U))
+                return r and math.abs(r.Normal.Y) < 0.5 and r.Distance / U or nil
+            end)
+
         -- ===== one 30 Hz tick =====
         local fire
         local PALE = { 0x46, 0x32, 0x32, 0x3C, 0x46, 0x50, 0x50, 0x3C, 0x28, 0x14, 0x14, 0x1E, 0x32, 0x3C, 0x3C, 0x28 }
@@ -9514,7 +9659,12 @@ end
             look = look.Unit
             if mag < 0.1 then mag = 0 end
             local before = m.fy
-            m.tick({ x = -mv:Dot(look) * mag, y = mv:Dot(look:Cross(Vector3.yAxis)) * mag, a = a, b = b, z = z, cam = m.exact.atan2s(look.Z, look.X) + 0x4000 })
+            if opt.tasBot and not _M.menuBlock then -- the bot holds the controller (push the stick to steer it)
+                m.tick(bot.step(m, mag > 0.1 and m.exact.atan2s(mv.Z, mv.X) or nil))
+            else
+                bot.reset()
+                m.tick({ x = -mv:Dot(look) * mag, y = mv:Dot(look:Cross(Vector3.yAxis)) * mag, a = a, b = b, z = z, cam = m.exact.atan2s(look.Z, look.X) + 0x4000 })
+            end
             if blj and m.action == m.X.LONG_JUMP then m.vy = math.min(m.vy, -20) end
             -- no way through a wall in one tick, except backwards (BLJ)
             if m.fv > -40 and cur then
@@ -9574,7 +9724,7 @@ end
             if kind and not (st == "SlideKick" and m.action == m.X.SLIDE_KICK_SLIDE_STOP) then
                 if kind == "pound" and m.timer > 1 then kind = nil end
             end
-            if kind then hitbox(nil, nil, CFG.Damage[kind] or CFG.Damage.kick, kind, "retro") end
+            if kind and not opt.tasBot then hitbox(nil, nil, CFG.Damage[kind] or CFG.Damage.kick, kind, "retro") end
             showHealth()
             -- dead: the script's own death scene takes over
             if m.health < 0x100 and bit32.band(m.action, 0x1000) ~= 0 and m.action ~= m.X.SPAWN_SPIN_LANDING then
@@ -9681,7 +9831,7 @@ end
         end
         if _M.SP.pending then
             _M.SP.pending = false
-            if (shared.M64Opts or {}).spawnAnim == true and (shared.M64Opts or {}).pipeSpawn == false and humanoid.Health > 0 then -- (with Pipe spawn on, the pipe is the spawn)
+            if (shared.M64Opts or {}).spawnAnim == true and (shared.M64Opts or {}).pipeSpawn ~= true and humanoid.Health > 0 then -- (with Pipe spawn on, the pipe is the spawn)
                 local H = CFG.ModelHeight
                 local up = H * _M.SP.height
                 local hit = workspace:Raycast(root.Position, Vector3.new(0, up + H, 0), rayParams)
@@ -10642,7 +10792,7 @@ end
         function _M.pipeSetup(EMB64, fxFolder, puff, sfx)
             do
                 local okPipe, errPipe = pcall(function()
-                    if not PK.netpeer and (shared.M64Opts or {}).pipeSpawn == false then return end
+                    if not PK.netpeer and (shared.M64Opts or {}).pipeSpawn ~= true then return end
                     local PRIMS = {
                         { p = {-1.01,0,-0,-0.71,2.05,0.72,-0.71,0,0.72,0.72,0,0.72,0.72,2.05,0.72,1.02,2.05,-0,0.72,0,0.72,1.02,2.05,-0,1.02,0,-0,0,0,1.02,0,2.05,1.02,0.72,2.05,0.72,0,0,1.02,0.72,2.05,0.72,0.72,0,0.72,-0.71,0,0.72,-0.71,2.05,0.72,0,2.05,1.02,-0.71,0,0.72,0,2.05,1.02,0,0,1.02,0.72,-0,-0.71,0,2.05,-1.01,0,-0,-1.01,-1.01,0,-0,-1.01,2.05,-0,-0.71,2.05,0.72,-0.71,-0,-0.71,-1.01,2.05,-0,-1.01,0,-0,-0.71,-0,-0.71,-0.71,2.05,-0.71,-1.01,2.05,-0,0,-0,-1.01,-0.71,2.05,-0.71,-0.71,-0,-0.71,0,-0,-1.01,0,2.05,-1.01,-0.71,2.05,-0.71,0.72,-0,-0.71,0.72,2.05,-0.71,0,2.05,-1.01,0,0,1.54,0,2.05,1.54,-1.08,2.05,1.09,1.02,0,-0,1.02,2.05,-0,0.72,2.05,-0.71,1.02,0,-0,0.72,2.05,-0.71,0.72,-0,-0.71,1.54,0,-0,1.54,2.05,-0,1.09,2.05,1.09,1.54,0,-0,1.09,2.05,1.09,1.09,0,1.09,1.09,0,1.09,1.09,2.05,1.09,0,2.05,1.54,1.09,0,1.09,0,2.05,1.54,0,0,1.54,-1.08,-0,-1.08,0,2.05,-1.53,0,-0,-1.53,0,0,1.54,-1.08,2.05,1.09,-1.08,0,1.09,-1.08,0,1.09,-1.08,2.05,1.09,-1.53,2.05,-0,-1.08,0,1.09,-1.53,2.05,-0,-1.53,0,-0,-1.53,0,-0,-1.08,2.05,-1.08,-1.08,-0,-1.08,-1.53,0,-0,-1.53,2.05,-0,-1.08,2.05,-1.08,-1.08,-0,-1.08,-1.08,2.05,-1.08,0,2.05,-1.53,0,-0,-1.53,0,2.05,-1.53,1.09,2.05,-1.08,0,-0,-1.53,1.09,2.05,-1.08,1.09,-0,-1.08,1.09,-0,-1.08,1.09,2.05,-1.08,1.54,2.05,-0,1.09,-0,-1.08,1.54,2.05,-0,1.54,0,-0}, uv = {0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0.967,0,0,0,0.967,0.982,0.967,0,0,0,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0,0,0,0.982,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0.967,0,0,0,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982,0.967,0.982,0.967,0,0,0,0.967,0.982,0,0,0,0.982}, i = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95}, tex = "pipe_a" },
                         { p = {1.54,2.05,-0,0.72,2.05,-0.71,1.09,2.05,-1.08,0.72,2.05,0.72,1.02,2.05,-0,0,2.05,-1.01,-0.71,2.05,-0.71,0,2.05,-1.53,-1.01,2.05,-0,-1.08,2.05,-1.08,-0.71,2.05,0.72,-1.53,2.05,-0,1.09,2.05,1.09,0,2.05,1.54,-1.08,2.05,1.09,0,2.05,1.02}, uv = {0.838,-0.029,0.432,0.035,0.391,-0.17,0.898,0.406,0.729,0.129,0.18,0.182,0.121,0.482,0.014,0.051,0.291,0.762,-0.07,0.502,0.59,0.855,0.182,0.92,1.094,0.389,1.008,0.84,0.629,1.057,0.842,0.707}, i = {2,7,5,14,15,10,14,13,15,11,14,10,12,15,13,12,3,15,11,10,8,9,11,8,9,8,6,7,9,6,7,6,5,0,4,3,2,5,1,0,2,1,0,1,4,0,3,12}, tex = "pipe_b" },
@@ -11281,6 +11431,7 @@ end
             if opts.gpJump == nil then opts.gpJump = false end
             if opts.pursuitcore == nil then opts.pursuitcore = false end
             opts.glitch = false -- Glitch always starts off
+            opts.tasBot = false -- the TAS bot too
             if opts.glitchLevel == nil then opts.glitchLevel = 3 end
             do
                 local f = rayParams.FilterDescendantsInstances
@@ -13356,7 +13507,8 @@ end
                 { "SM64 Light", function() return LS.on end, function() LS.on = not LS.on; applyLight() end },
                 { "Light Follows Cam", function() return opts.lightFollow end, function() opts.lightFollow = not opts.lightFollow; LS.solveClock, LS.solveLat = nil, nil end },
                 { "Shadow", function() return opts.shadow end, function() opts.shadow = not opts.shadow end },
-                { "Pipe spawn", function() return (shared.M64Opts or {}).pipeSpawn ~= false end, function() local o = shared.M64Opts or {}; o.pipeSpawn = not (o.pipeSpawn ~= false) end, nil, function() return "Pipe spawn " .. (((shared.M64Opts or {}).pipeSpawn ~= false) and "ON  (the pipe rises out of the ground and Mario jumps out of it, like the start of the game)" or "off") end },
+                { "TAS Bot (freerun)", function() return opts.tasBot == true end, function() opts.tasBot = not (opts.tasBot == true); if opts.tasBot then opts.retro = true end end, nil, function() return opts.tasBot == true and "TAS Bot ON  (freeruns by itself, push the stick to steer)" or "TAS Bot OFF" end },
+                { "Pipe spawn", function() return (shared.M64Opts or {}).pipeSpawn == true end, function() local o = shared.M64Opts or {}; o.pipeSpawn = not (o.pipeSpawn == true) end, nil, function() return "Pipe spawn " .. (((shared.M64Opts or {}).pipeSpawn == true) and "ON  (the pipe rises out of the ground and Mario jumps out of it, like the start of the game)" or "off") end },
                 { "2D Skybox", function() return opts.sky2d ~= false end, function() opts.sky2d = not (opts.sky2d ~= false) end, nil, function() return "2D Skybox " .. ((opts.sky2d ~= false) and "ON" or "off") end },
                 { "  Sky Style", function() return (opts.skyMode or "flat") == "inf" end, function() opts.skyMode = ((opts.skyMode or "flat") == "inf") and "flat" or "inf" end, nil, function() return ((opts.skyMode or "flat") == "inf") and "Sky Style:  INFINITE  (Roblox skybox, always behind everything)" or "Sky Style:  FLAT N64 PANEL  (very far, scrolls flat like the N64)" end },
                 { "  Sky Distance", function() return true end, function() opts.skyDist = 600 end, nil, function() return "Sky Distance:  600 studs  (nearest, always)" end },
@@ -13965,7 +14117,7 @@ end
                             "N64 Controller Display" },
                         Other = { "SM64 HUD (lives, coins, stars)", "Power Meter", "Skull Death Wipe", "SM64 Light", "Light Follows Cam", "2D Skybox",
                             "Side Bars", "SM64 Textures (test)", "Lakitu Cam" },
-                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)" },
+                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)", "TAS Bot (freerun)" },
                     }) do
                     for _, n in ipairs(names) do CAT_MAP[n] = cat end
                 end
