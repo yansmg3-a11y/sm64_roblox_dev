@@ -1,4 +1,4 @@
-shared.M64Build = "20261228-119" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261228-120" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -4681,6 +4681,31 @@ _M.RB64 = {
     end
     local tiltPitch, tiltRoll = 0, 0
     local torsoFwd = 0 -- torso slides forward (not a lean) while Mario moves; 0..1
+    -- Getting tired: he says "I'm so tired", blinks twice, then his eyes stay half open. Once he snores they droop and close.
+    -- Returns the eye frame (1 open, 2 half, 3 closed), or nil when he is not tired. "t" is each face's own memory.
+    function _M.sleepyEyes(t, name, now)
+        local asleep = name == "sleep_idle" or name == "sleep_lay_start" or name == "sleep_lay"
+        if not (asleep or name == "sleep_start" or name == "sleep_scratch" or name == "sleep_yawn" or name == "sleep_sit") then
+            t.t0, t.s0 = nil, nil
+            return nil
+        end
+        t.t0 = t.t0 or now
+        if asleep then
+            t.s0 = t.s0 or now
+            local e = now - t.s0
+            if e < 1.1 then return 2 elseif e < 1.45 then return 3 elseif e < 2.1 then return 2 end -- nodding off
+            return 3
+        end
+        t.s0 = nil
+        local e = now - t.t0 - 1.3 -- (the line is said first)
+        if e < 0 then return 1 end
+        for _, at in ipairs({ 0, 0.55 }) do -- the two blinks
+            local x = e - at
+            if x >= 0 and x < 0.26 then return (x < 0.06 or x >= 0.2) and 2 or 3 end
+        end
+        if e < 1.1 then return 1 end
+        return 2
+    end
     local bodyPitch = 0
     local function applyPose(dt)
         if not curData then return end
@@ -8005,7 +8030,7 @@ return function(W, FRAMES)
         if idleCancels() then return true end
         if m.state == 4 then return set(X.SLEEPING) end
         local f = anim(0x81 + m.state)
-        if m.state == 1 and f == -1 then say("tired") elseif m.state == 2 and f == -1 then say("yawn") end
+        if m.state == 0 and f == -1 then say("tired") elseif m.state == 2 and f == -1 then say("yawn") end
         if atEnd() then m.state += 1 end
         stand()
     end
@@ -9815,7 +9840,9 @@ end
             local lp, lr = m.exact.s16(cur.pitch - p0.pitch), m.exact.s16(cur.roll - p0.roll)
             if cur.pitch == 0 and cur.roll == 0 and p0.pitch == 0 and p0.roll == 0 then _M.retroPose = nil
             else _M.retroPose = CFrame.Angles((p0.pitch + lp * k) * PI / 32768, 0, 0) * CFrame.Angles(0, 0, (p0.roll + lr * k) * PI / 32768) end
-            bodyPitch, torsoFwd = 0, 0
+            bodyPitch = 0
+            local walk = m.action == m.X.WALKING and math.clamp(m.fv / 32, 0, 1) or 0
+            torsoFwd += (walk - torsoFwd) * (1 - math.exp(-10 * dt))
             local ease = 1 - math.exp(-25 * dt)
             tiltPitch += (R.tp * PI / 32768 - tiltPitch) * ease
             tiltRoll += (R.tr * PI / 32768 - tiltRoll) * ease
@@ -15270,15 +15297,19 @@ end
                 local nextBlink, blinkUntil = os.clock() + 2 + math.random() * 3, 0
                 local nextLook, lookUntil, lookFace = os.clock() + 3 + math.random() * 5, 0, 0
                 local conn
+                local tiredMem = {}
                 conn = RunService.Heartbeat:Connect(function()
                         if PK.killed or not character.Parent then conn:Disconnect() return end
                         local now = os.clock()
+                        local sleepy = _M.sleepyEyes(tiredMem, curName, now)
                         local st = tostring(state)
                         local face, hand = 0, "hF"
                         local fast = flat(root.AssemblyLinearVelocity).Magnitude > 24
                         local calm = (st == "Idle" or st == "Walk" or st == "Land")
                         if dead or humanoid.Health <= 0 then
                             face = 4
+                        elseif sleepy then
+                            face = sleepy == 1 and 0 or sleepy
                         elseif st == "Hurt" or st == "Bonk" or st == "AirBonk" or st == "Grabbed" or st == "Squish" then
                             face = 3
                         elseif string.find(st, "Pound") or string.find(st, "GP") or string.find(st, "Dive") or st == "Fly" then
@@ -15596,10 +15627,12 @@ end
                 local BLINK = { { 2, 0.05 }, { 3, 0.07 }, { 2, 0.05 }, { 1, 0.11 }, { 2, 0.05 }, { 3, 0.07 }, { 2, 0.05 } }
                 local blinkAt, nextBlink = nil, os.clock() + 2 + math.random() * 3
                 local conn
+                local tiredMem = {}
                 conn = RunService.Heartbeat:Connect(function()
                         if PK.killed or not character.Parent then conn:Disconnect() return end
                         local now = os.clock()
                         local want = 1
+                        local sleepy = _M.sleepyEyes(tiredMem, curName, now)
                         local ov = (not PK.netpeer and PC.FaceLock) or character:GetAttribute("M64Face")
                         if PK.netpeer and character:GetAttribute("M64ManualFace") ~= true then
                             if ov == 1 then ov = nil end
@@ -15613,6 +15646,10 @@ end
                         local st = tostring(state)
                         if dead or humanoid.Health <= 0 then
                             want = 4
+                        elseif sleepy and (PK.netpeer or not ov) then
+                            want = sleepy
+                            blinkAt = nil
+                            nextBlink = now + 1.5
                         elseif ov and bufs[ov] then
                             want = ov
                             blinkAt = nil
@@ -15699,10 +15736,12 @@ end
                 local BLINK = { { 2, 0.05 }, { 3, 0.07 }, { 2, 0.05 }, { 1, 0.11 }, { 2, 0.05 }, { 3, 0.07 }, { 2, 0.05 } }
                 local blinkAt, nextBlink = nil, os.clock() + 2 + math.random() * 3
                 local conn
+                local tiredMem = {}
                 conn = RunService.Heartbeat:Connect(function()
                         if PK.killed or not character.Parent then conn:Disconnect() return end
                         local now = os.clock()
                         local want = 1
+                        local sleepy = _M.sleepyEyes(tiredMem, curName, now)
                         local ov = (not PK.netpeer and PC.FaceLock) or character:GetAttribute("M64Face")
                         if PK.netpeer and character:GetAttribute("M64ManualFace") ~= true then
                             if ov == 1 then ov = nil end
@@ -15716,6 +15755,10 @@ end
                         local st = tostring(state)
                         if dead or humanoid.Health <= 0 then
                             want = 4
+                        elseif sleepy and (PK.netpeer or not ov) then
+                            want = sleepy
+                            blinkAt = nil
+                            nextBlink = now + 1.5
                         elseif ov and bufs[ov] then
                             want = ov
                             blinkAt = nil
