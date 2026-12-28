@@ -1,4 +1,4 @@
-shared.M64Build = "20261228-120" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261228-121" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -4743,7 +4743,7 @@ _M.RB64 = {
             if j == 1 and _M.retroPose then cf = _M.retroPose * CFrame.new(pos) * pose[j] -- (the game turns the whole body around his feet)
             elseif j == 1 then cf = CFrame.new(pos) * CFrame.fromAxisAngle(CFG.BodyPitchAxis, bodyPitch * CFG.BodyPitchSign) * pose[j]
             elseif ROT[j] == "Torso" and PK.niko then cf = CFrame.new(nodeT[j]) * pose[j] -- Niko: the torso never slides forward or tilts
-            elseif ROT[j] == "Torso" then cf = CFrame.new(nodeT[j] + Vector3.new(0, torsoFwd * 0.17 * posScale, 0)) * tilt * pose[j]
+            elseif ROT[j] == "Torso" then cf = CFrame.new(nodeT[j] + Vector3.new(0, torsoFwd * 0.17 * posScale, 0)) * tilt * CFrame.fromAxisAngle(Vector3.new(1, 0, 0), _M.torsoTwist or 0) * pose[j]
             elseif ROT[j] == "Head" and _M.headYaw then
                 cf = CFrame.new(nodeT[j]) * pose[j] * CFrame.fromAxisAngle(Vector3.new(1, 0, 0), _M.headYaw * CFG.HeadYawSign) * CFrame.fromAxisAngle(Vector3.new(0, 0, 1), _M.headPitch * CFG.HeadPitchSign)
             else cf = CFrame.new(nodeT[j]) * pose[j] end
@@ -7327,6 +7327,7 @@ _M.RB64 = {
                 local stepYaw = math.clamp(d, -turn, turn)
                 moveYaw += stepYaw
                 turnRate = stepYaw / dt
+                _M.steerLat = math.clamp(d / (math.pi / 2), -1, 1) * math.min(mag, 1) -- how hard the stick pushes left (+) / right (-) of where he runs
                 local target = maxSpeed * mag
                 if fVel < target then
                     fVel = math.min(target, fVel + CFG.Accel * dt * (1.6 - fVel / math.max(maxSpeed, 1)))
@@ -7336,6 +7337,7 @@ _M.RB64 = {
             end
         else
             turnRate = 0
+            _M.steerLat = 0
             if state == "Walk" and fVel > CFG.BrakeSkidSpeed then
                 skid = true
                 skidIsBrake = true -- braking to a stop: 0F
@@ -10683,12 +10685,17 @@ end
             _M.wkFlip = (_M.wkFlip or 0) + (wkT - (_M.wkFlip or 0)) * (1 - math.exp(-14 * dt))
         end
         root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, faceYaw + (_M.wkFlip or 0), 0)
-        local pitchT, rollT = 0, 0
+        local pitchT, rollT, twistT = 0, 0, 0
         if state == "Walk" then
             local sf = math.clamp(fVel / CFG.RunMax, 0, 1)
             pitchT = math.rad(CFG.TiltMaxForward) * (sf ^ 0.6)
             local maxSide = math.rad(CFG.TiltMaxSide)
             rollT = math.clamp(-turnRate * CFG.TiltSideGain, -maxSide, maxSide) * math.clamp(sf, 0.25, 1)
+            -- running and pushing the stick left / right: the WHOLE torso (head and arms with it) leans into it and turns a little that way. Gentle.
+            local lat = _M.steerLat or 0
+            local run = math.clamp((fVel - CFG.RunMax * 0.3) / (CFG.RunMax * 0.7), 0, 1)
+            rollT = math.clamp(rollT - lat * math.rad(8) * run, -(maxSide + math.rad(6)), maxSide + math.rad(6))
+            twistT = lat * math.rad(6) * run
         elseif state == "Skid" then
             pitchT = -math.rad(18)
         elseif state == "Fly" then
@@ -10700,6 +10707,7 @@ end
         torsoFwd = lerp(torsoFwd, shiftT, a)
         tiltPitch = lerp(tiltPitch, pitchT, a)
         tiltRoll = lerp(tiltRoll, rollT, a)
+        _M.torsoTwist = lerp(_M.torsoTwist or 0, twistT, a)
         if character:GetAttribute("M64ShiftLock") then
             -- shift lock: Mario faces where the camera looks (you strafe with the stick)
             if UIS.MouseEnabled then UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end
