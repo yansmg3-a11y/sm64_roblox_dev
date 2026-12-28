@@ -1,4 +1,4 @@
-shared.M64Build = "20261228-118" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261228-119" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -9473,6 +9473,7 @@ end
         local function tasBot(floor, ray)
             local bot = {}
             local yaw, plan, combo, heldA, air, last, still, wait, was = nil, nil, 0, false, 0, nil, 0, 0, nil
+            local chain = false -- just rolled out of a dive: jump again the moment he lands
             local PI = math.pi
             local function sn(a) return math.sin(a * PI / 32768) end
             local function cs(a) return math.cos(a * PI / 32768) end
@@ -9505,7 +9506,7 @@ end
                 end
                 yaw = pick
             end
-            function bot.reset() yaw, plan, combo, heldA, air, last, still, wait, was = nil, nil, 0, false, 0, nil, 0, 0, nil end
+            function bot.reset() yaw, plan, combo, heldA, air, last, still, wait, was, chain = nil, nil, 0, false, 0, nil, 0, 0, nil, false end
             -- m = the engine's Mario, want = the way the player pushes (nil = the bot chooses)
             function bot.step(m, want)
                 local X = m.X
@@ -9543,12 +9544,13 @@ end
                     local high = m.y - m.floorY
                     local ahead = free(m, m.fy, 60, 220)
                     local rising = m.vy > 0
+                    if act == X.FORWARD_ROLLOUT then chain = true end
                     a = rising and heldA -- held for full height, let go on the way down (the next press must be a new one)
                     if ahead < 200 and not rising then a = false end
                     if m.vy < -40 and high > 1100 and act ~= X.GROUND_POUND and act ~= X.DIVE then
                         z = true -- ground pound: no fall damage
-                    elseif plan == "dive" and air >= 6 and m.vy < 8 and high > 80 and free(m, m.fy, 60, 1100) >= 1100
-                        and (act == X.JUMP or act == X.DOUBLE_JUMP or act == X.FREEFALL) and m.fv >= 28 then
+                    elseif plan == "dive" and air >= 5 and m.vy < 26 and high > 60 and free(m, m.fy, 60, 1100) >= 1100
+                        and (act == X.JUMP or act == X.DOUBLE_JUMP or act == X.FREEFALL) and m.fv >= 18 then
                         b, plan = true, nil
                     elseif plan == "kick" and air >= 7 and act == X.JUMP and m.fv < 28 then
                         b, plan = true, nil
@@ -9569,6 +9571,15 @@ end
                     elseif act == X.CROUCH_SLIDE and free(m, m.fy, 90, 1000) >= 1000 then
                         z = true
                         a = pressA
+                    elseif (act == X.TURNING_AROUND or act == X.FINISH_TURNING_AROUND) and plan == nil then
+                        a = pressA -- turning back: side flip instead of skidding
+                    elseif chain and m.fv >= 18 and wall > 1300 and near and near > -150 then
+                        -- the run's main loop: jump, dive, rollout, jump again straight away
+                        local far = ground(m, yaw, 900)
+                        if far and far > -700 and far < 250 then
+                            a = pressA
+                            if a then chain, plan = false, "dive" end
+                        else chain = false end
                     elseif landing and plan == "triple" and combo < 2 then
                         a = pressA
                         if a then combo += 1 end
@@ -9587,7 +9598,7 @@ end
                         -- open floor: pick the next trick
                         local far = ground(m, yaw, 900)
                         local room = wall > 1700 and far and far > -700 and far < 250
-                        local pick = math.random(1, room and 4 or 2)
+                        local pick = math.random(1, room and 8 or 2)
                         if not room then plan = wall > 600 and "kick" or nil
                         elseif pick <= 2 then plan = "long"
                         elseif pick == 3 then plan, combo = "triple", 0
@@ -9597,9 +9608,11 @@ end
                     if (plan == "triple" and combo == 0 or plan == "dive" or plan == "kick") and act == X.WALKING and m.fv >= 26 then
                         a = pressA
                     end
+                    if chain and (wait > 4 or wall <= 1300) then chain = false end
                     if landing and plan and not (plan == "triple" and combo < 2) then plan = nil end
                     if (plan == "climb" or plan == "wall" or plan == "leap" or plan == "flip") and wait > 20 then plan = nil end
                 end
+                if act == X.LEDGE_GRAB or act == X.AIR_HIT_WALL or water then chain = false end
                 if act == X.LONG_JUMP or act == X.TRIPLE_JUMP or act == X.SIDE_FLIP then plan = nil end
                 heldA = a
                 return { x = sn(yaw) * mag, y = -cs(yaw) * mag, a = a, b = b, z = z, cam = 0 }
