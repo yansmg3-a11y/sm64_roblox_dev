@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-125" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-126" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11460,6 +11460,7 @@ end
                 local LEVELS = { { 0.55, 204 }, { 0.75, 235 }, { 0.9, 255 }, { 0, 255 } } -- 4 = FULL: the picture exactly, like Metal shows its picture (no blending towards white)
                 local level, partShade = LEVELS[4], 255
                 local saved, used, warned = {}, {}, false -- saved: parts switched to Neon; used: meshes that have our colours
+                local lastMetal = false
                 local function prepare(ref) -- one colour per normal, hooked to every face once
                     local ids, byUv = {}, {}
                     for i, e in ipairs(ref.env) do
@@ -11517,16 +11518,26 @@ end
                         level, partShade = now, now[2]
                         for ref in pairs(used) do ref.mcX, ref.mcY = Vector3.zero, Vector3.zero end
                     end
-                    if mode == 0 or FXS.metal then
+                    if mode == 0 then
                         if next(saved) or next(used) then _M.matcapRelease() end
                         return
+                    end
+                    -- with matcap ON nothing of Mario reacts to the game's lights: body, Metal Mario and the wings are all Neon
+                    local metalNow = FXS.metal and true or false
+                    if metalNow ~= lastMetal then -- Metal Mario just switched on / off: it saves and restores the look by itself, so forget what we saved
+                        lastMetal = metalNow
+                        for d, o in pairs(saved) do if o.sa then pcall(function() o.sa.Parent = d end) end end
+                        table.clear(saved)
+                        for ref in pairs(used) do whiten(ref) end
                     end
                     local ok, err = pcall(function()
                         local view = workspace.CurrentCamera.CFrame.Rotation:Inverse()
                         for d, ref in pairs(_M.lodIsLow and _M.lowRefs or CFG.MeshRef) do
                             if ref.env and ref.faces and #ref.faces > 0 and d:IsDescendantOf(marioModel) then
                                 neon(d)
-                                if d.Transparency < 0.5 then
+                                if metalNow then
+                                    whiten(ref) -- Metal Mario: its own picture, shown as it is
+                                elseif d.Transparency < 0.5 then
                                     local rot = view * d.CFrame.Rotation
                                     local x, y = Vector3.new(rot.XVector.X, rot.YVector.X, rot.ZVector.X), Vector3.new(rot.XVector.Y, rot.YVector.Y, rot.ZVector.Y)
                                     if not used[ref] or (ref.mcX - x).Magnitude + (ref.mcY - y).Magnitude > 0.03 then
@@ -11542,6 +11553,18 @@ end
                                             em:SetColor(ids[i], shade[math.floor(255 * level[1] + g * (1 - level[1]) + 0.5)])
                                         end
                                     end
+                                end
+                            end
+                        end
+                    end)
+                    pcall(function() -- the WINGS (loose parts with a SurfaceAppearance picture): Neon too, with their picture put on the part itself
+                        for _, d in ipairs(marioModel:GetChildren()) do
+                            if d:GetAttribute("FXWing") then
+                                neon(d)
+                                local sa = d:FindFirstChildOfClass("SurfaceAppearance") or (saved[d] and saved[d].sa)
+                                if sa then
+                                    if sa.ColorMapContent.SourceType ~= Enum.ContentSourceType.None then d.TextureContent = sa.ColorMapContent
+                                    elseif sa.ColorMap ~= "" then d.TextureID = sa.ColorMap end
                                 end
                             end
                         end
@@ -13699,7 +13722,7 @@ end
                 { "  Metal: HD texture", function() return opts.metalHD == true end, function() opts.metalHD = not (opts.metalHD == true); shared.M64MetalMirror = false; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.metalHD == true and "Metal texture:  HD" or "Metal texture:  SM64  (low-res, default)" end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror == true end, function() shared.M64MetalMirror = shared.M64MetalMirror ~= true; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return shared.M64MetalMirror == true and "Metal Mario:  MIRROR  (reflects the sky of the game)" or "Metal Mario:  TEXTURE  (SM64 or HD, default)" end },
                 { "Matcap lighting (test)", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64Matcap = ((tonumber(shared.M64Matcap) or 0) > 0) and 0 or 1 end, nil, function()
-                    return (tonumber(shared.M64Matcap) or 0) > 0 and "Matcap lighting: ON  (the game's lights don't change him)" or "Matcap lighting: OFF"
+                    return (tonumber(shared.M64Matcap) or 0) > 0 and "Matcap lighting: ON  (no light changes him, Metal and wings too)" or "Matcap lighting: OFF"
                 end },
                 { "  Matcap brightness", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64MatcapLevel = (tonumber(shared.M64MatcapLevel) or 4) % 4 + 1 end, nil, function()
                     return "  Matcap brightness: " .. (({ "Soft", "Bright", "Brightest", "FULL (the picture)" })[tonumber(shared.M64MatcapLevel) or 4] or "FULL (the picture)")
