@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-128" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-129" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11515,10 +11515,40 @@ end
                     if d.Color ~= shade[k] then d.Color = shade[k] end
                     if d.Reflectance ~= 0 then d.Reflectance = 0 end
                 end
+                -- NO SUN SHINE (the real fix): a light only makes a shine where a surface FACES it. While matcap is on, every face of Mario gets one
+                -- shared normal that always points straight DOWN in the world, so the sun / sky can never glint on him. His look comes only from the picture.
+                -- (switch off with shared.M64MatcapFlat = false)
+                local flatRefs, DOWN = {}, Vector3.new(0, -1, 0)
+                local function unflat(ref)
+                    flatRefs[ref] = nil
+                    if ref.mcOrigN then
+                        for fid, ids in pairs(ref.mcOrigN) do ref.em:SetFaceNormals(fid, ids) end
+                        ref.mcOrigN = nil
+                    end
+                    ref.mcN, ref.mcNdir = nil, nil
+                end
+                local function flatNormal(ref, d)
+                    if shared.M64MatcapFlat == false then if flatRefs[ref] then unflat(ref) end return end
+                    if not flatRefs[ref] then
+                        flatRefs[ref] = true
+                        local orig = {}
+                        for _, f in ipairs(ref.faces) do
+                            local okN, ids = pcall(function() return ref.em:GetFaceNormals(f[1]) end)
+                            if okN and ids and #ids > 0 then orig[f[1]] = ids end
+                        end
+                        ref.mcOrigN = orig
+                        ref.mcN = ref.em:AddNormal(DOWN)
+                        for _, f in ipairs(ref.faces) do ref.em:SetFaceNormals(f[1], { ref.mcN, ref.mcN, ref.mcN }) end
+                        ref.mcNdir = nil
+                    end
+                    local nl = d.CFrame.Rotation:VectorToObjectSpace(DOWN) -- "down in the world" as the mesh sees it (turns with the part)
+                    if not ref.mcNdir or (ref.mcNdir - nl).Magnitude > 0.02 then ref.mcNdir = nl; ref.em:SetNormal(ref.mcN, nl) end
+                end
                 function _M.matcapRelease() -- everything back to normal (also called before Metal Mario saves the look)
                     told = false
                     extra = {}; nextScan = 0
                     for d in pairs(saved) do unNeon(d) end
+                    for ref in pairs(flatRefs) do pcall(unflat, ref) end
                     for ref in pairs(used) do whiten(ref) end
                 end
                 local conn
@@ -11557,6 +11587,7 @@ end
                         for d, ref in pairs(_M.lodIsLow and _M.lowRefs or CFG.MeshRef) do
                             if ref.env and ref.faces and #ref.faces > 0 and d:IsDescendantOf(marioModel) then
                                 neon(d)
+                                pcall(flatNormal, ref, d)
                                 if metalNow then
                                     whiten(ref) -- Metal Mario: its own picture, shown as it is
                                 elseif d.Transparency < 0.5 then
