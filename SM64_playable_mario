@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-123" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-124" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11450,11 +11450,14 @@ end
                 end
             end)
             do -- MATCAP LIGHTING (test): the same sphere-map math Metal Mario uses, but with a LIGHT picture, as vertex colours.
-               -- shared.M64Matcap: 0 = off, 1 = matcap only (Neon, ignores the game's lights), 2 = matcap on top of the game's lights
+               -- shared.M64Matcap: 0 = off, 1 = on (Neon, so the game's lights can't change him). shared.M64MatcapLevel: 1..3 brightness
                 local sphere = _M.b64buffer("f39/f39/f39/f39/f39/f39/f4GAenV5iqS70uPt8/z+/vbo0rylkoF2eH+BgH9/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/gX54epS62/X///////////////////rpxp6Adn2BgH9/f39/f39/f39/f39/f39/f39/f39/f39/f39/f3+AfniBqNr9/////v7+/v7///////7+/v7/////6beHdn2Bf39/f39/f39/f39/f39/f39/f39/f39/f39/f4CAeoGq3v////3+/v////////////////////79/v//87+Ed4CAf39/f39/f39/f39/f39/f39/f39/f39/f4B9fJ3T8fr8/v/////////////////////////////+/f//76x5e4F/f39/f39/f39/f39/f39/f39/f39/f4B7hrjg6/L8///////////////////////////////////+/f//1Yx3gX9/f39/f39/f39/f39/f39/f39/f4B7ksXd5O/6///////////////////////////////////////+/f/1pnZ/gH9/f39/f39/f39/f39/f39/f398m8jW4Ov1/v/////////////////////////////////////////9///Ce36Af39/f39/f39/f39/f39/f398nsXQ2+Xv+P7///////////////////////////////////////////7+/9V/fYB/f39/f39/f39/f39/f399mL7J1eDp8vr+/v////////////////////////////////////////////3/2nx+gH9/f39/f39/f39/f4B9kbXCztni6/P7/f7//////////////////////////////////////////////f/XfH6Af39/f39/f39/f399iKm5xtLb5Oz1+/3+///////////////////////////////////////////////9/895gH9/f39/f39/f39+gp2wvcrU3ebu9vv9/v////////////////////////////////////////////////z/uXWBf39/f39/f39/fo+mtMDL1d7n7vX6/P7//////////////////////////////////////////////////fyXeYB/f39/f39/foOaqrfCzNXf6O71+fz+//////////////////////////////////////////////////7/43yAf39/f39/f3+Mn6y5w83W4Ofu9Pj8/////////////////////////////////////////////////////f+xdoF/f39/f3+CkaGuusTN1t/n7fP3+/////////////////////////////////////////////////////7+8YR9f39/f39/hpSjr7rEzdbf5evy9/v//////////////////////////////////////////////////////f+8doF/f39/gIiVpLC6xM3W3uPq8ff7//////////////////////////////////////////////////////7+84Z9gH9/f4GJl6WwusPM1Nvi6vH2+////////////////////////////////////////////////////////f+5doF/f3+CipmlsLrDy9La4env9fr+//////////////////////////////////////////////////////7/639/f3+AgYuZpa+5wsnR2ODn7fP5/f7//////////////////////////////////////////////////////v+eeH9/f4GMmaSvuMDHz9ff5Ovx9/z9/v////////////////////////////////////////////////////3/yXZ/f3+BjZmjrba+xs7W3OLo7vT6/P7////////////////////////////////////////////////////+/+d+f39/gY2Woau0vMTM1Nrg5uzy9/v+///////////////////////////////////////////////////////7k39/f4KLlJ+psbnCytHY3uTq7/T4/P/////////////////////////////////////////////////////+/61/f3+CiZKdpq63v8fP1dzi5+3y9/r+/////////////////////////////////////////////////////v/Df39/gYePmqSstb3FzNLZ3+Xq7/X6/f7///////////////////////////////////////////////////7/2n9/f4CHjZehqbK6wsnP1tzi6O3y+P3+/v/////////////////////////////////////////////////+/+t/f3+AhYqUnqavuL/GzNPZ3+Xq8PX7/f7////////////////////////////////////////////////////yf39/gIOIkZqjrLW8w8nQ1tzi5+3x9/v+////////////////////////////////////////////////////9n9/f3+Cho6YoamxuL/GzNPZ3+Xq7vP4+/7///////////////////////////////////////////////////5/f39/goOLlZ6mrrW8wsnP1dvi5+zw9fj7///////////////////////////////////////////////////9f39/f4CBiJGao6uyuL/FzNLY3uPp7fL1+fz/////////////////////////////////////////////////+n9/f3+AgIWOlp+nrrW7wsnP1Nrg5eru8/b6/f////////////////////////////////////////////////OAf39/f4CCipKbo6qwuL/FzNHX3OLn7O/z9/r9/////////////////////////////////////////////v/mgH9/f39/gIePl5+mrbS7wsjO09ne4+js8PT3+/7///////////////////////////////////////////7/0YB/f39/f3+EjJOboqmwtr3EytDV2t/k6e3x9fj7/v/////////////////////////////////////////+/8CAf39/f39/gomPlp2lq7G4wMbM0tfc4OXp7fH1+Pv//////////////////////////////////////////v+wgIB/f39/f4CGi5CYoKats7vCyM3S19zh5ert8fX4/P/////////////////////////////////////////7lYCAf39/f39/g4iLk5uiqK62vcPJztPY3eHl6e7x9fj8/v////////////////////////////////////7/4nx/gH9/f39/f4CEh46WnaOpsbi+xcrO09jd4uXq7fH0+Pv9/f7////////////////////////////////9/8N1f4B/f39/f39/gYWJkJiepKuyuL/Fys/U2d3i5unt8PT3+vv8/////////////////////////////////v6beX9/gH9/f39/f3+DhYuTmZ+mrbO5v8XKz9TY3eHl6ezw8/f5+/3//////////////////////////////v/ugH5/f4B/f39/f39/gIKFjZSaoaiutLm/xMrP09jc4OTo6+7y9fj7/f////////////////////////////3/xXeBf3+AgH9/f39/f3+Bg4eOlJyjqK6zub/Eyc7T19vf4+bp7PDz9/n7/f3+//////////////////////7+9Ix8gH9/f4B/f39/f39/f4GDiI6WnaOorbO5v8TIzdLW2t7i5Ofq7vL09/r6+/39/f/////////////////+/792gX9/f39/f39/f39/f3+AgoSIkJedoqets7m+w8fM0NTZ3eDi5ent8PL1+Pn7/P3+/////////////v/+/euIfYB/f39/f39/f39/f39/f4CChImQl5yip62zuL3CxsrO09fb3eDj5+vt8PP19/r7/P3+/v7+/f39/fz89/mweIF/f39/f39/f39/f39/f39/gIKEipCWnKKnrbK2vMDEyM3R1tnb3uHl5+rt8PL09vf4+fn5+vr6+vn38/PRgH9/f39/f39/f39/f39/f39/f3+AgYWKkJWboaarsLW6vsPGy9DU19nc3+Lk5+rs7vDy8/T19fX29fPw7OvaiXyAf39/f39/f39/f39/f39/f39/f3+ChYmPlZqfpKmvtLm9wMXJzdDT1tnb3uHj5ujq7O3u7u7v7u3q5uHclnmBf39/f39/f39/f39/f39/f39/f39/f4GDiY+UmJ2iqK2yt7q+wsbJzM/R1Nfa3d/h4uTl5ufn5uXj4dvZpHmBf39/f39/f39/f39/f39/f39/f39/f39/f4KHjJGWnKGmq6+0t7u/wsXIy83Q09bY2dvc3d/e3t3c2tXTuH5/f39/f39/f39/f39/f39/f39/f39/f39/f39/gYWJj5SZn6SorLC0uLu+wcPGyczO0dLT09XV1dTT0c3JsIR+gH9/f39/f39/f39/f39/f39/f39/f39/f39/f3+AgoaLkZacoKWprbC0t7q8v8HEx8jKy8vMzMrJxsPBpXx+gH9/f39/f39/f39/f39/f39/f39/f39/f39/f39/gICBhYiNk5icoKSorK+ytLa5vL6/wcLCwsHAvrq0mH1/gH9/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/gIKEhoqPk5aanqKlqKutr7Kztba2tra0s7Cli3x/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/gIGDiIqNkZSXm56hoqSmqKmrqqqppqGUgX2Af39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f4GChIeKjZCUlpiam5ydnp2clo2EfX6Af39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/gYSGiIqNjo6Pjo2LhYB+fn9/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f3+AgYGBg4GBgICAfn5/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39+fn9/f39/f39/f39/f39/f35+fn5+f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f39/f35+fn5+fn9/f39/fn9/f39/f39/f39/f39/f39/f39/f39/f39/fw==") -- your lit white ball, 64x64 grey
                 local shade = {}
                 for v = 0, 255 do shade[v] = Color3.fromRGB(v, v, v) end
                 local WHITE = Color3.new(1, 1, 1)
+                -- brightness levels: { how light the darkest side of the ball gets, the part's colour }
+                local LEVELS = { { 0.55, 204 }, { 0.75, 235 }, { 0.9, 255 } }
+                local level, partShade = LEVELS[2], 235
                 local saved, used, warned = {}, {}, false -- saved: parts switched to Neon; used: meshes that have our colours
                 local function prepare(ref) -- one colour per normal, hooked to every face once
                     local ids, byUv = {}, {}
@@ -11496,7 +11499,7 @@ end
                         pcall(function() d.TextureContent = sa.ColorMapContent end)
                         o.sa, sa.Parent = sa, nil
                     end
-                    local k = math.clamp(math.floor(255 * (tonumber(shared.M64MatcapBright) or 0.8)), 0, 255)
+                    local k = partShade
                     if d.Material ~= Enum.Material.Neon then d.Material = Enum.Material.Neon end
                     if d.Color ~= shade[k] then d.Color = shade[k] end
                 end
@@ -11508,6 +11511,11 @@ end
                 conn = game:GetService("RunService").RenderStepped:Connect(function()
                     if not marioModel.Parent then conn:Disconnect(); _M.matcapRelease(); return end
                     local mode = tonumber(shared.M64Matcap) or 0
+                    local now = LEVELS[tonumber(shared.M64MatcapLevel) or 2] or LEVELS[2]
+                    if now ~= level then -- brightness changed: paint everything again
+                        level, partShade = now, now[2]
+                        for ref in pairs(used) do ref.mcX, ref.mcY = Vector3.zero, Vector3.zero end
+                    end
                     if mode == 0 or FXS.metal then
                         if next(saved) or next(used) then _M.matcapRelease() end
                         return
@@ -11516,7 +11524,7 @@ end
                         local view = workspace.CurrentCamera.CFrame.Rotation:Inverse()
                         for d, ref in pairs(_M.lodIsLow and _M.lowRefs or CFG.MeshRef) do
                             if ref.env and ref.faces and #ref.faces > 0 and d:IsDescendantOf(marioModel) then
-                                if mode == 1 then neon(d) else unNeon(d) end
+                                neon(d)
                                 if d.Transparency < 0.5 then
                                     local rot = view * d.CFrame.Rotation
                                     local x, y = Vector3.new(rot.XVector.X, rot.YVector.X, rot.ZVector.X), Vector3.new(rot.XVector.Y, rot.YVector.Y, rot.ZVector.Y)
@@ -11529,7 +11537,8 @@ end
                                             local n = e[2]
                                             local px = math.clamp(math.floor((0.5 + x:Dot(n) * 0.45) * 63 + 0.5), 0, 63)
                                             local py = math.clamp(math.floor((0.5 - y:Dot(n) * 0.45) * 63 + 0.5), 0, 63)
-                                            em:SetColor(ids[i], shade[buffer.readu8(sphere, py * 64 + px)])
+                                            local g = buffer.readu8(sphere, py * 64 + px)
+                                            em:SetColor(ids[i], shade[math.floor(255 * level[1] + g * (1 - level[1]) + 0.5)])
                                         end
                                     end
                                 end
@@ -13688,9 +13697,11 @@ end
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
                 { "  Metal: HD texture", function() return opts.metalHD == true end, function() opts.metalHD = not (opts.metalHD == true); shared.M64MetalMirror = false; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.metalHD == true and "Metal texture:  HD" or "Metal texture:  SM64  (low-res, default)" end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror == true end, function() shared.M64MetalMirror = shared.M64MetalMirror ~= true; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return shared.M64MetalMirror == true and "Metal Mario:  MIRROR  (reflects the sky of the game)" or "Metal Mario:  TEXTURE  (SM64 or HD, default)" end },
-                { "Matcap lighting (test)", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64Matcap = ((tonumber(shared.M64Matcap) or 0) + 1) % 3 end, nil, function()
-                    local m = tonumber(shared.M64Matcap) or 0
-                    return m == 1 and "Matcap lighting: ON  (ignores the game's lights)" or m == 2 and "Matcap lighting: ON + game lights" or "Matcap lighting: OFF"
+                { "Matcap lighting (test)", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64Matcap = ((tonumber(shared.M64Matcap) or 0) > 0) and 0 or 1 end, nil, function()
+                    return (tonumber(shared.M64Matcap) or 0) > 0 and "Matcap lighting: ON  (the game's lights don't change him)" or "Matcap lighting: OFF"
+                end },
+                { "  Matcap brightness", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64MatcapLevel = (tonumber(shared.M64MatcapLevel) or 2) % 3 + 1 end, nil, function()
+                    return "  Matcap brightness: " .. (({ "Soft", "Bright", "Brightest" })[tonumber(shared.M64MatcapLevel) or 2] or "Bright")
                 end },
                 { "BLJ anywhere cheat", function() return opts.bljAnywhere == true end, function() opts.bljAnywhere = not (opts.bljAnywhere == true); _M.bljCarry = 0 end, nil, function() return (opts.bljAnywhere == true) and "BLJ anywhere cheat ON:  backwards long jumps stack speed on any floor (run, Z + A, then hold BACK + A again and again)" or "BLJ anywhere cheat OFF" end },
                 { "BLJ speed", function() return (opts.bljMult or 1) ~= 1 end, function()
