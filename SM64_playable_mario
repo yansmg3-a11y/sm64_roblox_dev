@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-126" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-127" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11461,6 +11461,15 @@ end
                 local level, partShade = LEVELS[4], 255
                 local saved, used, warned = {}, {}, false -- saved: parts switched to Neon; used: meshes that have our colours
                 local lastMetal = false
+                local extra, nextScan, told = {}, 0, false -- extra: every other visible part of Mario (not in the mesh list): Neon too, keeping its own colour
+                local function neonKeep(d)
+                    local o = saved[d]
+                    if not o then
+                        o = { Material = d.Material, Color = d.Color }
+                        saved[d] = o
+                    end
+                    if d.Material ~= Enum.Material.Neon then d.Material = Enum.Material.Neon end
+                end
                 local function prepare(ref) -- one colour per normal, hooked to every face once
                     local ids, byUv = {}, {}
                     for i, e in ipairs(ref.env) do
@@ -11504,8 +11513,11 @@ end
                     local k = partShade
                     if d.Material ~= Enum.Material.Neon then d.Material = Enum.Material.Neon end
                     if d.Color ~= shade[k] then d.Color = shade[k] end
+                    if d.Reflectance ~= 0 then d.Reflectance = 0 end
                 end
                 function _M.matcapRelease() -- everything back to normal (also called before Metal Mario saves the look)
+                    told = false
+                    extra = {}; nextScan = 0
                     for d in pairs(saved) do unNeon(d) end
                     for ref in pairs(used) do whiten(ref) end
                 end
@@ -11555,6 +11567,25 @@ end
                                     end
                                 end
                             end
+                        end
+                    end)
+                    pcall(function() -- ANY other part of Mario (hands, eyes, extras...) so nothing is left that a light could touch
+                        local t = os.clock()
+                        if t > nextScan then
+                            nextScan = t + 0.5
+                            extra = {}
+                            for _, d in ipairs(marioModel:GetDescendants()) do
+                                if d:IsA("BasePart") and d.Name ~= "FXPivot" and d.Name ~= "HumanoidRootPart" and not d:GetAttribute("FXWing") and not CFG.MeshRef[d] then extra[#extra + 1] = d end
+                            end
+                        end
+                        for _, d in ipairs(extra) do
+                            if d.Parent and d.Transparency < 1 then neonKeep(d) end
+                        end
+                        if not told then
+                            told = true
+                            local n = 0
+                            for _ in pairs(saved) do n = n + 1 end
+                            pcall(function() if shared.M64Toast then shared.M64Toast("Matcap ON: " .. n .. " parts ignore all lights", 4) end end)
                         end
                     end)
                     pcall(function() -- the WINGS (loose parts with a SurfaceAppearance picture): Neon too, with their picture put on the part itself
