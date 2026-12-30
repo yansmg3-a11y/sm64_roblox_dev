@@ -1,4 +1,4 @@
-shared.M64Build = "20261230-139" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261230-141" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11308,7 +11308,7 @@ end
                         local L = game:GetService("Lighting")
                         if on then
                             if _M.origSpec == nil then _M.origSpec = L.EnvironmentSpecularScale end
-                            L.EnvironmentSpecularScale = ((shared.M64Opts or {}).metalBall == true) and 0 or 1 -- ball test: no sky / sun reflection at all
+                            L.EnvironmentSpecularScale = ((shared.M64Opts or {}).matcapBall == true) and 0 or 1 -- matcap ball on: no sky / sun reflection at all
                         elseif _M.origSpec ~= nil then
                             L.EnvironmentSpecularScale = _M.origSpec
                             _M.origSpec = nil
@@ -11338,14 +11338,7 @@ end
                             end
                             _M.SAStore = _M.SAStore or {}
                             if saFace then _M.SAStore[d] = saFace; saFace.Parent = nil end
-                            local ball0 = (shared.M64Opts or {}).metalBall == true -- menu: "Metal: Matcap ball (test)"
-                            if ball0 then
-                                -- MATCAP BALL: Mario keeps his own colours and eyes (his texture); only the light comes from the ball picture
-                                -- (vertex colours, see below) and the part is Neon, so no sun / lamp / shadow changes him.
-                                if saFace and d:IsA("MeshPart") then pcall(function() d.TextureContent = saFace.ColorMapContent end) end
-                                d.Material = Enum.Material.Neon
-                                d.Reflectance = 0
-                            elseif shared.M64MetalMirror == true then
+                            if shared.M64MetalMirror == true then
                                 -- PURE MIRROR (default): no picture, no texture, no surface layer at all = exactly like a plain part with Reflectance 1
                                 applyMirror(d, false)
                                 if d:IsA("MeshPart") then
@@ -11463,6 +11456,36 @@ end
                 -- GLOW LAYER (the same trick as his glowing eyes / mustache): a see-through copy of every body piece with an EMISSIVE
                 -- SurfaceAppearance sits on top, so his picture shines by itself: a lamp next to him or a dark floor can not make him lighter / darker.
                 -- Strength: shared.M64LitGlow (default 1). Off: shared.M64BallGlow = false
+                local saved, nextScan = {}, 0 -- saved: every part switched to Neon, with how it looked before
+                local function neon(d)
+                    local o = saved[d]
+                    if not o then
+                        o = { Material = d.Material, Reflectance = d.Reflectance }
+                        saved[d] = o
+                        local sa = d:FindFirstChildOfClass("SurfaceAppearance")
+                        if sa then -- a SurfaceAppearance would hide the Neon look: show its picture on the part instead
+                            pcall(function() d.TextureContent = sa.ColorMapContent end)
+                            o.sa, sa.Parent = sa, nil
+                        end
+                    end
+                    if d.Material ~= Enum.Material.Neon then d.Material = Enum.Material.Neon end
+                    if d.Reflectance ~= 0 then d.Reflectance = 0 end
+                end
+                local function unNeonAll()
+                    for d, o in pairs(saved) do
+                        pcall(function()
+                            d.Material, d.Reflectance = o.Material, o.Reflectance
+                            if o.sa then o.sa.Parent = d end
+                        end)
+                    end
+                    saved = {}
+                    pcall(function() -- give the sky / sun reflection back
+                        if _M.ballSpec ~= nil then
+                            game:GetService("Lighting").EnvironmentSpecularScale = FXS.metal and 1 or _M.ballSpec
+                            _M.ballSpec = nil
+                        end
+                    end)
+                end
                 local glowOv, glowMask = {}, nil
                 local function glowSync(d)
                     local g = glowOv[d]
@@ -11515,17 +11538,32 @@ end
                 end
                 local bconn
                 bconn = game:GetService("RunService").RenderStepped:Connect(function()
-                    if not marioModel.Parent then bconn:Disconnect(); glowOff(); for r in pairs(used) do whiten(r) end return end
-                    if not (FXS.metal and (shared.M64Opts or {}).metalBall == true) then
+                    if not marioModel.Parent then bconn:Disconnect(); glowOff(); unNeonAll(); for r in pairs(used) do whiten(r) end return end
+                    if (shared.M64Opts or {}).matcapBall ~= true then
                         if next(used) then for r in pairs(used) do whiten(r) end end
                         if next(glowOv) then glowOff() end
+                        if next(saved) or _M.ballSpec ~= nil then unNeonAll() end
                         return
+                    end
+                    pcall(function() -- no sky / sun reflection on anything while the matcap ball is on
+                        local L = game:GetService("Lighting")
+                        if _M.ballSpec == nil then _M.ballSpec = (_M.origSpec ~= nil) and _M.origSpec or L.EnvironmentSpecularScale end
+                        if L.EnvironmentSpecularScale ~= 0 then L.EnvironmentSpecularScale = 0 end
+                    end)
+                    if os.clock() >= nextScan then -- every other visible piece of Mario (wings, cap bits ...): Neon too, keeping its own colour
+                        nextScan = os.clock() + 0.5
+                        for _, d in ipairs(marioModel:GetDescendants()) do
+                            if d:IsA("BasePart") and d.Name ~= "M64Hitbox" and d.Name ~= "FXPivot" and d.Name:sub(1, 4) ~= "M64_" and not (CFG.MeshRef[d] and CFG.MeshRef[d].env) and not (_M.lowRefs and _M.lowRefs[d]) then
+                                neon(d)
+                            end
+                        end
                     end
                     local ok, err = pcall(function()
                         local floorL = tonumber(shared.M64BallFloor) or 0.45 -- how light the darkest side gets (0 = the picture exactly, 1 = no shading)
                         local view = workspace.CurrentCamera.CFrame.Rotation:Inverse()
                         for d, ref in pairs(_M.lodIsLow and _M.lowRefs or CFG.MeshRef) do
                             if ref.env and ref.faces and #ref.faces > 0 and d:IsDescendantOf(marioModel) and d.Transparency < 0.5 then
+                                neon(d)
                                 glowSync(d)
                                 local rot = view * d.CFrame.Rotation
                                 local x, y = Vector3.new(rot.XVector.X, rot.YVector.X, rot.ZVector.X), Vector3.new(rot.XVector.Y, rot.YVector.Y, rot.ZVector.Y)
@@ -13167,7 +13205,7 @@ end
             local function applyLightProps()
                 for k, v in pairs(LIGHT) do
                     -- the game's light switches reflections off (EnvironmentSpecularScale 0): while Metal Mario is on, keep them FULL so the mirror works with the light too
-                    if k == "EnvironmentSpecularScale" and FXS.metal then v = ((shared.M64Opts or {}).metalBall == true) and 0 or 1 end
+                    if k == "EnvironmentSpecularScale" then if (shared.M64Opts or {}).matcapBall == true then v = 0 elseif FXS.metal then v = 1 end end
                     setLightProp(k, v)
                 end
             end
@@ -13722,10 +13760,10 @@ end
                 { "Mute Roblox Footsteps", function() return opts.muteRbxSteps ~= false end, function() opts.muteRbxSteps = not (opts.muteRbxSteps ~= false); if _M.muteRbxSteps then _M.muteRbxSteps(opts.muteRbxSteps ~= false) end end, nil, function() return (opts.muteRbxSteps ~= false) and "Roblox's own step sound is muted for everyone (only on your screen)" or "Roblox's own step sound plays again" end },
                 { "Stairs Assist", function() return opts.stairs ~= false end, function() opts.stairs = not (opts.stairs ~= false) end, nil, function() return (opts.stairs ~= false) and "Low steps are climbed by walking and stairs never make him slide" or "Stairs Assist off: steps and slopes work like before" end },
                 { "Wing Cap (X)", function() return FXS.wing end, function() setWing(not FXS.wing) end },
+                { "Matcap ball (test)", function() return opts.matcapBall == true end, function() opts.matcapBall = not (opts.matcapBall == true); if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.matcapBall == true and "Matcap ball: ON  (own toggle, Neon: no sun / light changes him, works with Metal and wings)" or "Matcap ball: OFF  (tap = his colours lit by your white ball)" end },
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
                 { "  Metal: HD texture", function() return opts.metalHD == true end, function() opts.metalHD = not (opts.metalHD == true); shared.M64MetalMirror = false; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.metalHD == true and "Metal texture:  HD" or "Metal texture:  SM64  (low-res, default)" end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror == true end, function() shared.M64MetalMirror = shared.M64MetalMirror ~= true; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return shared.M64MetalMirror == true and "Metal Mario:  MIRROR  (reflects the sky of the game)" or "Metal Mario:  TEXTURE  (SM64 or HD, default)" end },
-                { "  Metal: Matcap ball (test)", function() return opts.metalBall == true end, function() opts.metalBall = not (opts.metalBall == true); shared.M64MetalMirror = false; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.metalBall == true and "Metal Mario:  MATCAP BALL  (his own colours + eyes, lit by your white ball)" or "Metal Mario:  normal  (tap = matcap ball test)" end },
                 { "BLJ anywhere cheat", function() return opts.bljAnywhere == true end, function() opts.bljAnywhere = not (opts.bljAnywhere == true); _M.bljCarry = 0 end, nil, function() return (opts.bljAnywhere == true) and "BLJ anywhere cheat ON:  backwards long jumps stack speed on any floor (run, Z + A, then hold BACK + A again and again)" or "BLJ anywhere cheat OFF" end },
                 { "BLJ speed", function() return (opts.bljMult or 1) ~= 1 end, function()
                     local L = { 0.25, 0.5, 0.75, 1 }
@@ -14308,7 +14346,7 @@ end
                             "N64 Controller Display" },
                         Other = { "SM64 HUD (lives, coins, stars)", "Power Meter", "Skull Death Wipe", "SM64 Light", "Light Follows Cam", "2D Skybox",
                             "Side Bars", "SM64 Textures (test)", "Lakitu Cam" },
-                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)", "TAS Bot (freerun)" },
+                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "Matcap ball (test)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)", "TAS Bot (freerun)" },
                     }) do
                     for _, n in ipairs(names) do CAT_MAP[n] = cat end
                 end
