@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-137" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-138" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11578,7 +11578,7 @@ end
                 local glowOv, glowMask = {}, nil
                 local function glowSync(d, hide)
                     local g = glowOv[d]
-                    if shared.M64MatcapGlow == false or shared.M64NeonOnly == true then if g and g.ov.Parent then g.ov.Transparency = 1 end return end
+                    if shared.M64MatcapGlow == false then if g and g.ov.Parent then g.ov.Transparency = 1 end return end
                     if not (g and g.ov.Parent) then
                         if not glowMask then
                             local img = _M.AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
@@ -11619,7 +11619,7 @@ end
                         g.key = key
                         if obj then pcall(function() g.sa.ColorMapContent = tc end) else pcall(function() g.sa.ColorMap = d.TextureID end) end
                     end
-                    g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or (math.clamp(tonumber(shared.M64MatcapSee) or 70, 0, 100) / 100) -- SEE-THROUGH: 0 = solid layer, 100 = only the Neon body
+                    g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or ((shared.M64MatcapSee ~= nil) and (math.clamp(tonumber(shared.M64MatcapSee) or 0, 0, 100) / 100) or (tonumber(shared.M64LitLayer) or 0.01)) -- default = the SAME as the eye / M glow layers; "Matcap see-through %" makes it more see-through
                 end
                 function _M.matcapRelease() -- everything back to normal (also called before Metal Mario saves the look)
                     told = false
@@ -13896,8 +13896,8 @@ end
                 { "  Matcap glow layer", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64MatcapGlow = not (shared.M64MatcapGlow ~= false) end, nil, function()
                     return (shared.M64MatcapGlow ~= false) and "  Matcap glow layer: ON  (shines by itself like his eyes: lamps and the dark floor can not change him)" or "  Matcap glow layer: OFF"
                 end },
-                { "  Matcap see-through %", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() local p = tonumber(shared.M64MatcapSee) or 70; shared.M64MatcapSee = (p >= 100) and 0 or (math.floor(p / 10) * 10 + 10) end, nil, function()
-                    return "  Matcap see-through: " .. tostring(math.floor((tonumber(shared.M64MatcapSee) or 70) + 0.5)) .. "%  (tap = +10%, after 100% back to 0%. 0 = solid matcap layer, 100 = only the Neon body shows)"
+                { "  Matcap see-through %", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() local p = tonumber(shared.M64MatcapSee) or 1; shared.M64MatcapSee = (p >= 100) and 0 or (math.floor(p / 10) * 10 + 10) end, nil, function()
+                    return "  Matcap see-through: " .. tostring(math.floor((tonumber(shared.M64MatcapSee) or 1) + 0.5)) .. "%  (tap = +10%, after 100% back to 0%. 0 = solid matcap layer, 100 = only the Neon body shows)"
                 end },
                 { "BLJ anywhere cheat", function() return opts.bljAnywhere == true end, function() opts.bljAnywhere = not (opts.bljAnywhere == true); _M.bljCarry = 0 end, nil, function() return (opts.bljAnywhere == true) and "BLJ anywhere cheat ON:  backwards long jumps stack speed on any floor (run, Z + A, then hold BACK + A again and again)" or "BLJ anywhere cheat OFF" end },
                 { "BLJ speed", function() return (opts.bljMult or 1) ~= 1 end, function()
