@@ -1,4 +1,4 @@
-shared.M64Build = "20261230-137" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261230-139" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11460,11 +11460,65 @@ end
                     ref.mcX, ref.mcY = nil, nil
                 end
                 local warned = false
+                -- GLOW LAYER (the same trick as his glowing eyes / mustache): a see-through copy of every body piece with an EMISSIVE
+                -- SurfaceAppearance sits on top, so his picture shines by itself: a lamp next to him or a dark floor can not make him lighter / darker.
+                -- Strength: shared.M64LitGlow (default 1). Off: shared.M64BallGlow = false
+                local glowOv, glowMask = {}, nil
+                local function glowSync(d)
+                    local g = glowOv[d]
+                    if shared.M64BallGlow == false then if g and g.ov.Parent then g.ov.Transparency = 1 end return end
+                    if not (g and g.ov.Parent) then
+                        if not glowMask then
+                            local img = _M.AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
+                            local b = buffer.create(16); buffer.fill(b, 0, 255, 16)
+                            img:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), b)
+                            if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = img end
+                            glowMask = Content.fromObject(img)
+                        end
+                        local ov = d:Clone()
+                        ov.Name = "M64_BallGlow_" .. d.Name
+                        for _, c in ipairs(ov:GetChildren()) do c:Destroy() end
+                        ov.Anchored = false; ov.CanCollide = false; ov.CanQuery = false; ov.CanTouch = false; ov.Massless = true; ov.CastShadow = false
+                        ov.Material = Enum.Material.Plastic; ov.Color = Color3.new(1, 1, 1)
+                        ov.Size = d.Size * 1.002 -- between the body and the eye / mustache glow layers (those are 1.005)
+                        ov.CFrame = d.CFrame
+                        pcall(function() ov.TextureContent = Content.none end)
+                        local sa = Instance.new("SurfaceAppearance")
+                        sa.AlphaMode = Enum.AlphaMode.Transparency
+                        pcall(function() sa.EmissiveMaskContent = glowMask end)
+                        pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
+                        pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
+                        sa.Parent = ov
+                        local w = Instance.new("Weld"); w.Part0 = d; w.Part1 = ov; w.Parent = ov
+                        ov.Parent = marioModel
+                        g = { ov = ov, sa = sa, low = nil, key = nil }
+                        glowOv[d] = g
+                    end
+                    local lowNow = _M.lodIsLow == true
+                    if g.low ~= lowNow then -- swapped between the normal and the low-poly model: show the same mesh
+                        g.low = lowNow
+                        pcall(function() g.ov:ApplyMesh(d); g.ov.Size = d.Size * 1.002 end)
+                        g.key = nil
+                    end
+                    local tc = d.TextureContent
+                    local obj = tc and tc.Object
+                    local key = obj or d.TextureID
+                    if key ~= g.key then -- same picture as the body (blinking, low-poly face ...)
+                        g.key = key
+                        if obj then pcall(function() g.sa.ColorMapContent = tc end) else pcall(function() g.sa.ColorMap = d.TextureID end) end
+                    end
+                    g.ov.Transparency = (d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or (tonumber(shared.M64LitLayer) or 0.01)
+                end
+                local function glowOff()
+                    for d, g in pairs(glowOv) do pcall(function() g.ov:Destroy() end) end
+                    glowOv = {}
+                end
                 local bconn
                 bconn = game:GetService("RunService").RenderStepped:Connect(function()
-                    if not marioModel.Parent then bconn:Disconnect(); for r in pairs(used) do whiten(r) end return end
+                    if not marioModel.Parent then bconn:Disconnect(); glowOff(); for r in pairs(used) do whiten(r) end return end
                     if not (FXS.metal and (shared.M64Opts or {}).metalBall == true) then
                         if next(used) then for r in pairs(used) do whiten(r) end end
+                        if next(glowOv) then glowOff() end
                         return
                     end
                     local ok, err = pcall(function()
@@ -11472,6 +11526,7 @@ end
                         local view = workspace.CurrentCamera.CFrame.Rotation:Inverse()
                         for d, ref in pairs(_M.lodIsLow and _M.lowRefs or CFG.MeshRef) do
                             if ref.env and ref.faces and #ref.faces > 0 and d:IsDescendantOf(marioModel) and d.Transparency < 0.5 then
+                                glowSync(d)
                                 local rot = view * d.CFrame.Rotation
                                 local x, y = Vector3.new(rot.XVector.X, rot.YVector.X, rot.ZVector.X), Vector3.new(rot.XVector.Y, rot.YVector.Y, rot.ZVector.Y)
                                 if not used[ref] or (ref.mcX - x).Magnitude + (ref.mcY - y).Magnitude > 0.03 then
