@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-132" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-134" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11467,6 +11467,19 @@ end
                 -- brightness levels: { how light the darkest side of the ball gets, the part's colour }
                 local LEVELS = { { 0.55, 204 }, { 0.75, 235 }, { 0.9, 255 }, { 0.25, 255, 1.08, 0.5 } } -- 4 = FULL: the picture, LIGHT: { dark side lifted, part colour, gain, curve (smaller = lighter, smooth, no hard white patches) }
                 local level, partShade = LEVELS[4], 255
+                -- LIGHTNESS IN PERCENT (used by brightness "FULL"): 0% = the matcap picture exactly, 50% = the default, 100% = nearly all white.
+                -- Change it in the menu (Extra > Matcap lightness %) or type  shared.M64MatcapPct = 70  in the executor.
+                local pctCache = {}
+                local function pctLevel(p)
+                    p = math.clamp(math.floor(p + 0.5), 0, 100)
+                    local c = pctCache[p]
+                    if not c then
+                        local t = p / 100
+                        c = { 0.5 * t, 255, 1 + 0.16 * t, math.max(0.3, 1 - t) } -- { dark side lifted, part colour, gain, curve }
+                        pctCache[p] = c
+                    end
+                    return c
+                end
                 local saved, used, warned = {}, {}, false -- saved: parts switched to Neon; used: meshes that have our colours
                 local lastMetal = false
                 local lastLow = false
@@ -11553,11 +11566,62 @@ end
                     local nl = d.CFrame.Rotation:VectorToObjectSpace(DOWN) -- "down in the world" as the mesh sees it (turns with the part)
                     if not ref.mcNdir or (ref.mcNdir - nl).Magnitude > 0.02 then ref.mcNdir = nl; ref.em:SetNormal(ref.mcN, nl) end
                 end
+                -- GLOW LAYER FOR THE WHOLE BODY (the same trick as his glowing eyes / mustache / M): a see-through copy of every body piece with an
+                -- EMISSIVE SurfaceAppearance sits on top, so the picture shines by itself and a lamp next to him, or the dark floor, can not make him
+                -- lighter / darker. Switch off with shared.M64MatcapGlow = false (menu: Matcap glow layer). Strength: shared.M64LitGlow (default 1).
+                local glowOv, glowMask = {}, nil
+                local function glowSync(d, hide)
+                    local g = glowOv[d]
+                    if shared.M64MatcapGlow == false then if g and g.ov.Parent then g.ov.Transparency = 1 end return end
+                    if not (g and g.ov.Parent) then
+                        if not glowMask then
+                            local img = _M.AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
+                            local b = buffer.create(16); buffer.fill(b, 0, 255, 16)
+                            img:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), b)
+                            if _M.uiKeep then _M.uiKeep[#_M.uiKeep + 1] = img end
+                            glowMask = Content.fromObject(img)
+                        end
+                        local ov = d:Clone()
+                        ov.Name = "M64_McGlow_" .. d.Name
+                        for _, c in ipairs(ov:GetChildren()) do c:Destroy() end
+                        ov.Anchored = false; ov.CanCollide = false; ov.CanQuery = false; ov.CanTouch = false; ov.Massless = true; ov.CastShadow = false
+                        ov.Material = Enum.Material.Plastic; ov.Color = Color3.new(1, 1, 1)
+                        ov.Size = d.Size * 1.002 -- between the body and the eye / mustache glow layers (those are 1.005)
+                        ov.CFrame = d.CFrame
+                        pcall(function() ov.TextureContent = Content.none end)
+                        local sa = Instance.new("SurfaceAppearance")
+                        sa.AlphaMode = Enum.AlphaMode.Transparency
+                        pcall(function() sa.EmissiveMaskContent = glowMask end)
+                        pcall(function() sa.EmissiveTint = Color3.new(1, 1, 1) end)
+                        pcall(function() sa.EmissiveStrength = tonumber(shared.M64LitGlow) or 1 end)
+                        sa.Parent = ov
+                        local w = Instance.new("Weld"); w.Part0 = d; w.Part1 = ov; w.Parent = ov
+                        ov.Parent = marioModel
+                        g = { ov = ov, sa = sa, low = nil, key = nil }
+                        glowOv[d] = g
+                    end
+                    local lowNow = _M.lodIsLow == true
+                    if g.low ~= lowNow then -- he swapped between the normal and the low-poly model: show the same mesh
+                        g.low = lowNow
+                        pcall(function() g.ov:ApplyMesh(d); g.ov.Size = d.Size * 1.002 end)
+                        g.key = nil
+                    end
+                    local tc = d.TextureContent
+                    local obj = tc and tc.Object
+                    local key = obj or d.TextureID
+                    if key ~= g.key then -- same picture as the body (follows blinking, the low-poly face, ...)
+                        g.key = key
+                        if obj then pcall(function() g.sa.ColorMapContent = tc end) else pcall(function() g.sa.ColorMap = d.TextureID end) end
+                    end
+                    g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or (tonumber(shared.M64LitLayer) or 0.01)
+                end
                 function _M.matcapRelease() -- everything back to normal (also called before Metal Mario saves the look)
                     told = false
                     extra = {}; nextScan = 0
                     for d in pairs(saved) do unNeon(d) end
                     for ref in pairs(flatRefs) do pcall(unflat, ref) end
+                    for _, g in pairs(glowOv) do pcall(function() g.ov:Destroy() end) end
+                    table.clear(glowOv)
                     for ref in pairs(used) do whiten(ref) end
                 end
                 local conn
@@ -11574,7 +11638,8 @@ end
                             _M.mcSpec = nil
                         end
                     end)
-                    local now = LEVELS[tonumber(shared.M64MatcapLevel) or 4] or LEVELS[4]
+                    local lvIdx = tonumber(shared.M64MatcapLevel) or 4
+                    local now = (lvIdx == 4) and pctLevel(tonumber(shared.M64MatcapPct) or 50) or (LEVELS[lvIdx] or LEVELS[4])
                     if now ~= level then -- brightness changed: paint everything again
                         level, partShade = now, now[2]
                         for ref in pairs(used) do ref.mcX, ref.mcY = Vector3.zero, Vector3.zero end
@@ -11602,6 +11667,7 @@ end
                             if ref.env and ref.faces and #ref.faces > 0 and d:IsDescendantOf(marioModel) then
                                 neon(d)
                                 pcall(flatNormal, ref, d)
+                                pcall(glowSync, d, metalNow)
                                 if metalNow then
                                     whiten(ref) -- Metal Mario: its own picture, shown as it is
                                 elseif d.Transparency < 0.5 then
@@ -11631,7 +11697,7 @@ end
                             nextScan = t + 0.5
                             extra = {}
                             for _, d in ipairs(marioModel:GetDescendants()) do
-                                if d:IsA("BasePart") and d.Name ~= "FXPivot" and d.Name ~= "HumanoidRootPart" and not d:GetAttribute("FXWing") and not CFG.MeshRef[d] then extra[#extra + 1] = d end
+                                if d:IsA("BasePart") and d.Name ~= "FXPivot" and d.Name ~= "HumanoidRootPart" and not d:GetAttribute("FXWing") and not CFG.MeshRef[d] and not string.find(d.Name, "^M64_McGlow_") then extra[#extra + 1] = d end
                             end
                         end
                         for _, d in ipairs(extra) do
@@ -13813,6 +13879,12 @@ end
                 end },
                 { "  Matcap brightness", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64MatcapLevel = (tonumber(shared.M64MatcapLevel) or 4) % 4 + 1 end, nil, function()
                     return "  Matcap brightness: " .. (({ "Soft", "Bright", "Brightest", "FULL (bright)" })[tonumber(shared.M64MatcapLevel) or 4] or "FULL (bright)")
+                end },
+                { "  Matcap lightness %", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() local p = tonumber(shared.M64MatcapPct) or 50; shared.M64MatcapPct = (p >= 100) and 0 or (math.floor(p / 10) * 10 + 10) end, nil, function()
+                    return "  Matcap lightness: " .. tostring(math.floor((tonumber(shared.M64MatcapPct) or 50) + 0.5)) .. "%  (tap = +10%, after 100% back to 0%; works on FULL)"
+                end },
+                { "  Matcap glow layer", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64MatcapGlow = not (shared.M64MatcapGlow ~= false) end, nil, function()
+                    return (shared.M64MatcapGlow ~= false) and "  Matcap glow layer: ON  (shines by itself like his eyes: lamps and the dark floor can not change him)" or "  Matcap glow layer: OFF"
                 end },
                 { "BLJ anywhere cheat", function() return opts.bljAnywhere == true end, function() opts.bljAnywhere = not (opts.bljAnywhere == true); _M.bljCarry = 0 end, nil, function() return (opts.bljAnywhere == true) and "BLJ anywhere cheat ON:  backwards long jumps stack speed on any floor (run, Z + A, then hold BACK + A again and again)" or "BLJ anywhere cheat OFF" end },
                 { "BLJ speed", function() return (opts.bljMult or 1) ~= 1 end, function()
