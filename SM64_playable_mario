@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-136" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-137" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11491,6 +11491,7 @@ end
                         saved[d] = o
                     end
                     local sa = d:FindFirstChildOfClass("SurfaceAppearance")
+                    if sa and sa:GetAttribute("M64Lit") then sa = nil end -- the glow pictures (eyes ...) stay as they are
                     if sa then -- a SurfaceAppearance would keep this part lit and shiny: show its picture on the part itself, then it can be Neon
                         pcall(function() d.TextureContent = sa.ColorMapContent end)
                         o.sa, sa.Parent = sa, nil
@@ -11577,7 +11578,7 @@ end
                 local glowOv, glowMask = {}, nil
                 local function glowSync(d, hide)
                     local g = glowOv[d]
-                    if shared.M64MatcapGlow == false then if g and g.ov.Parent then g.ov.Transparency = 1 end return end
+                    if shared.M64MatcapGlow == false or shared.M64NeonOnly == true then if g and g.ov.Parent then g.ov.Transparency = 1 end return end
                     if not (g and g.ov.Parent) then
                         if not glowMask then
                             local img = _M.AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
@@ -11618,7 +11619,7 @@ end
                         g.key = key
                         if obj then pcall(function() g.sa.ColorMapContent = tc end) else pcall(function() g.sa.ColorMap = d.TextureID end) end
                     end
-                    g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or (math.clamp(tonumber(shared.M64MatcapSee) or 50, 0, 100) / 100) -- SEE-THROUGH: 0 = solid layer, 100 = only the Neon body
+                    g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or (math.clamp(tonumber(shared.M64MatcapSee) or 70, 0, 100) / 100) -- SEE-THROUGH: 0 = solid layer, 100 = only the Neon body
                 end
                 function _M.matcapRelease() -- everything back to normal (also called before Metal Mario saves the look)
                     told = false
@@ -11629,6 +11630,7 @@ end
                     table.clear(glowOv)
                     for ref in pairs(used) do whiten(ref) end
                 end
+                local NEONLEVEL = { 1, 255 } -- NEON MARIO: every shade = white, so only his own colours / picture show (no matcap shading)
                 local conn
                 conn = game:GetService("RunService").RenderStepped:Connect(function()
                     if not marioModel.Parent then conn:Disconnect(); _M.matcapRelease(); return end
@@ -11644,7 +11646,7 @@ end
                         end
                     end)
                     local lvIdx = tonumber(shared.M64MatcapLevel) or 4
-                    local now = (lvIdx == 4) and pctLevel(tonumber(shared.M64MatcapPct) or 50) or (LEVELS[lvIdx] or LEVELS[4])
+                    local now = (shared.M64NeonOnly == true) and NEONLEVEL or ((lvIdx == 4) and pctLevel(tonumber(shared.M64MatcapPct) or 50) or (LEVELS[lvIdx] or LEVELS[4]))
                     if now ~= level then -- brightness changed: paint everything again
                         level, partShade = now, now[2]
                         for ref in pairs(used) do ref.mcX, ref.mcY = Vector3.zero, Vector3.zero end
@@ -11702,7 +11704,7 @@ end
                             nextScan = t + 0.5
                             extra = {}
                             for _, d in ipairs(marioModel:GetDescendants()) do
-                                if d:IsA("BasePart") and d.Name ~= "FXPivot" and d.Name ~= "HumanoidRootPart" and not d:GetAttribute("FXWing") and not ((_M.lodIsLow and _M.lowRefs or CFG.MeshRef)[d]) and not string.find(d.Name, "^M64_McGlow_") then extra[#extra + 1] = d end
+                                if d:IsA("BasePart") and d.Name ~= "FXPivot" and d.Name ~= "HumanoidRootPart" and not d:GetAttribute("FXWing") and not ((_M.lodIsLow and _M.lowRefs or CFG.MeshRef)[d]) and not string.find(d.Name, "^M64_") then extra[#extra + 1] = d end -- (M64_... = his own glow layers: eyes, mustache, M, low-poly face: leave them alone)
                             end
                         end
                         for _, d in ipairs(extra) do
@@ -13879,6 +13881,9 @@ end
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
                 { "  Metal: HD texture", function() return opts.metalHD == true end, function() opts.metalHD = not (opts.metalHD == true); shared.M64MetalMirror = false; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.metalHD == true and "Metal texture:  HD" or "Metal texture:  SM64  (low-res, default)" end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror == true end, function() shared.M64MetalMirror = shared.M64MetalMirror ~= true; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return shared.M64MetalMirror == true and "Metal Mario:  MIRROR  (reflects the sky of the game)" or "Metal Mario:  TEXTURE  (SM64 or HD, default)" end },
+                { "Neon Mario (no matcap)", function() return shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0 end, function() if shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0 then shared.M64NeonOnly = false else shared.M64NeonOnly = true; shared.M64Matcap = 1 end end, nil, function()
+                    return (shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0) and "Neon Mario: ON  (his normal look, Neon material, no matcap shading, no light touches him)" or "Neon Mario: OFF"
+                end },
                 { "Matcap lighting (test)", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64Matcap = ((tonumber(shared.M64Matcap) or 0) > 0) and 0 or 1 end, nil, function()
                     return (tonumber(shared.M64Matcap) or 0) > 0 and "Matcap lighting: ON  (no light changes him, Metal and wings too)" or "Matcap lighting: OFF"
                 end },
@@ -13891,8 +13896,8 @@ end
                 { "  Matcap glow layer", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() shared.M64MatcapGlow = not (shared.M64MatcapGlow ~= false) end, nil, function()
                     return (shared.M64MatcapGlow ~= false) and "  Matcap glow layer: ON  (shines by itself like his eyes: lamps and the dark floor can not change him)" or "  Matcap glow layer: OFF"
                 end },
-                { "  Matcap see-through %", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() local p = tonumber(shared.M64MatcapSee) or 50; shared.M64MatcapSee = (p >= 100) and 0 or (math.floor(p / 10) * 10 + 10) end, nil, function()
-                    return "  Matcap see-through: " .. tostring(math.floor((tonumber(shared.M64MatcapSee) or 50) + 0.5)) .. "%  (tap = +10%, after 100% back to 0%. 0 = solid matcap layer, 100 = only the Neon body shows)"
+                { "  Matcap see-through %", function() return (tonumber(shared.M64Matcap) or 0) > 0 end, function() local p = tonumber(shared.M64MatcapSee) or 70; shared.M64MatcapSee = (p >= 100) and 0 or (math.floor(p / 10) * 10 + 10) end, nil, function()
+                    return "  Matcap see-through: " .. tostring(math.floor((tonumber(shared.M64MatcapSee) or 70) + 0.5)) .. "%  (tap = +10%, after 100% back to 0%. 0 = solid matcap layer, 100 = only the Neon body shows)"
                 end },
                 { "BLJ anywhere cheat", function() return opts.bljAnywhere == true end, function() opts.bljAnywhere = not (opts.bljAnywhere == true); _M.bljCarry = 0 end, nil, function() return (opts.bljAnywhere == true) and "BLJ anywhere cheat ON:  backwards long jumps stack speed on any floor (run, Z + A, then hold BACK + A again and again)" or "BLJ anywhere cheat OFF" end },
                 { "BLJ speed", function() return (opts.bljMult or 1) ~= 1 end, function()
@@ -14476,7 +14481,7 @@ end
                             "N64 Controller Display" },
                         Other = { "SM64 HUD (lives, coins, stars)", "Power Meter", "Skull Death Wipe", "SM64 Light", "Light Follows Cam", "2D Skybox",
                             "Side Bars", "SM64 Textures (test)", "Lakitu Cam" },
-                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)", "TAS Bot (freerun)", "Matcap lighting (test)" },
+                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)", "TAS Bot (freerun)", "Neon Mario (no matcap)", "Matcap lighting (test)" },
                     }) do
                     for _, n in ipairs(names) do CAT_MAP[n] = cat end
                 end
