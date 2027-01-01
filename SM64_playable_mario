@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-139" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-141" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11569,7 +11569,7 @@ end
                         for _, f in ipairs(ref.faces) do ref.em:SetFaceNormals(f[1], { ref.mcN, ref.mcN, ref.mcN }) end
                         ref.mcNdir = nil
                     end
-                    local nl = d.CFrame.Rotation:VectorToObjectSpace(DOWN) -- "down in the world" as the mesh sees it (turns with the part)
+                    local nl = d.CFrame.Rotation:VectorToObjectSpace(_M.mcNormalDir or DOWN) -- "down in the world" (or, with the headlight, "towards the camera") as the mesh sees it
                     if not ref.mcNdir or (ref.mcNdir - nl).Magnitude > 0.02 then ref.mcNdir = nl; ref.em:SetNormal(ref.mcN, nl) end
                 end
                 -- GLOW LAYER FOR THE WHOLE BODY (the same trick as his glowing eyes / mustache / M): a see-through copy of every body piece with an
@@ -11621,12 +11621,30 @@ end
                     end
                     g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or ((shared.M64MatcapSee ~= nil) and (math.clamp(tonumber(shared.M64MatcapSee) or 0, 0, 100) / 100) or (tonumber(shared.M64LitLayer) or 0.01)) -- default = the SAME as the eye / M glow layers; "Matcap see-through %" makes it more see-through
                 end
-                -- MATCAP BODY LIGHT: the body glow layer brightens when a light is near, so Mario carries his own small light while matcap is on.
-                -- It hangs just above him (a light INSIDE the mesh could not light its outside), short range, no shadows: it lights him and only what is right next to him,
-                -- and Neon does not care about lights, so it never breaks the matcap look. Off: shared.M64MatcapLight = false. Strength: shared.M64MatcapLightPower (default 2), reach: shared.M64MatcapLightRange (default 7).
-                local mcLight
+                -- MATCAP BODY LIGHT = a HEADLIGHT: one narrow spotlight that sits at your camera and points at Mario, its cone only as wide as Mario himself.
+                -- Whatever it lights is behind him from where you look, so only Mario seems lit (it is made on YOUR screen only: nobody else gets it).
+                -- While it is on, his matcap surfaces face the camera so the light reaches every side of him evenly.
+                -- shared.M64MatcapLight = false -> off    shared.M64MatcapLightPower = 2 -> strength    shared.M64MatcapLightSize = 2.8 -> how wide the cone is around him
+                -- shared.M64MatcapLightMode = "parts" (a tiny light inside every part) or "body" (one light above him) = the older ways
+                local mcLight, mcLights, mcHead = nil, {}, nil
+                local function killLights()
+                    _M.mcNormalDir = nil
+                    for d, pl in pairs(mcLights) do local at = pl.Parent; if at and at.Parent then at:Destroy() end end
+                    mcLights = {}
+                    if mcLight then local at = mcLight.Parent; mcLight = nil; if at and at.Parent then at:Destroy() end end
+                    if mcHead then mcHead:Destroy(); mcHead = nil end
+                end
                 local function lightSync(on)
-                    if on and shared.M64MatcapLight ~= false then
+                    if not (on and shared.M64MatcapLight ~= false) then killLights(); return end
+                    local power = tonumber(shared.M64MatcapLightPower) or 2
+                    local mode = shared.M64MatcapLightMode
+                    if mode == "body" or mode == "parts" then
+                        _M.mcNormalDir = nil
+                        if mcHead then mcHead:Destroy(); mcHead = nil end
+                    end
+                    if mode == "body" then
+                        for d, pl in pairs(mcLights) do local at = pl.Parent; if at and at.Parent then at:Destroy() end end
+                        mcLights = {}
                         if not (mcLight and mcLight.Parent) then
                             local hrp = character:FindFirstChild("HumanoidRootPart")
                             if hrp then
@@ -11635,15 +11653,53 @@ end
                                 mcLight = pl
                             end
                         end
-                        if mcLight then
-                            mcLight.Brightness = tonumber(shared.M64MatcapLightPower) or 2
-                            mcLight.Range = tonumber(shared.M64MatcapLightRange) or 7
-                            mcLight.Enabled = true
+                        if mcLight then mcLight.Brightness = power; mcLight.Range = tonumber(shared.M64MatcapLightRange) or 7; mcLight.Enabled = true end
+                        return
+                    elseif mode == "parts" then
+                        if mcLight then local at = mcLight.Parent; mcLight = nil; if at and at.Parent then at:Destroy() end end
+                        local scale = tonumber(shared.M64MatcapLightScale) or 1
+                        for d in pairs(CFG.MeshRef) do
+                            if d.Parent and d:IsDescendantOf(marioModel) then
+                                local pl = mcLights[d]
+                                if not (pl and pl.Parent) then
+                                    local at = Instance.new("Attachment"); at.Name = "M64_McLightAt"; at.Parent = d
+                                    pl = Instance.new("PointLight"); pl.Name = "M64_McLight"; pl.Shadows = false; pl.Color = Color3.new(1, 1, 1); pl.Parent = at
+                                    mcLights[d] = pl
+                                end
+                                local rg = math.max(1.2, math.max(d.Size.X, d.Size.Y, d.Size.Z) * 0.9) * scale
+                                if pl.Range ~= rg then pl.Range = rg end
+                                if pl.Brightness ~= power then pl.Brightness = power end
+                                if not pl.Enabled then pl.Enabled = true end
+                            end
                         end
-                    elseif mcLight then
-                        local at = mcLight.Parent; mcLight = nil
-                        if at and at.Parent then at:Destroy() end
+                        return
                     end
+                    -- the headlight
+                    for d, pl in pairs(mcLights) do local at = pl.Parent; if at and at.Parent then at:Destroy() end end
+                    mcLights = {}
+                    if mcLight then local at = mcLight.Parent; mcLight = nil; if at and at.Parent then at:Destroy() end end
+                    local cam, hrp = workspace.CurrentCamera, character:FindFirstChild("HumanoidRootPart")
+                    if not (cam and hrp) then return end
+                    if not (mcHead and mcHead.Parent) then
+                        mcHead = Instance.new("Part"); mcHead.Name = "M64_McHeadlight"
+                        mcHead.Anchored = true; mcHead.CanCollide = false; mcHead.CanQuery = false; mcHead.CanTouch = false
+                        mcHead.Transparency = 1; mcHead.CastShadow = false; mcHead.Size = Vector3.new(0.2, 0.2, 0.2)
+                        local sl = Instance.new("SpotLight"); sl.Name = "M64_McSpot"; sl.Face = Enum.NormalId.Front; sl.Shadows = false; sl.Color = Color3.new(1, 1, 1); sl.Parent = mcHead
+                        mcHead.Parent = cam
+                    end
+                    local sl = mcHead:FindFirstChildOfClass("SpotLight")
+                    local camPos, target = cam.CFrame.Position, hrp.Position
+                    local to = target - camPos
+                    local dist = to.Magnitude
+                    if dist < 1.5 or not sl then if sl then sl.Enabled = false end; _M.mcNormalDir = nil; return end
+                    local dir = to / dist
+                    mcHead.CFrame = CFrame.lookAt(camPos + dir * 0.4, target)
+                    local R = tonumber(shared.M64MatcapLightSize) or 2.8
+                    sl.Angle = math.clamp(math.deg(2 * math.atan(R / dist)), 6, 120)
+                    sl.Range = dist + R + 4
+                    sl.Brightness = power
+                    sl.Enabled = true
+                    _M.mcNormalDir = -dir -- every matcap surface faces the camera, so this light reaches all of him evenly
                 end
                 function _M.matcapRelease() -- everything back to normal (also called before Metal Mario saves the look)
                     told = false
@@ -13908,7 +13964,7 @@ end
                 { "  Metal: HD texture", function() return opts.metalHD == true end, function() opts.metalHD = not (opts.metalHD == true); shared.M64MetalMirror = false; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.metalHD == true and "Metal texture:  HD" or "Metal texture:  SM64  (low-res, default)" end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror == true end, function() shared.M64MetalMirror = shared.M64MetalMirror ~= true; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return shared.M64MetalMirror == true and "Metal Mario:  MIRROR  (reflects the sky of the game)" or "Metal Mario:  TEXTURE  (SM64 or HD, default)" end },
                 { "Matcap body light", function() return shared.M64MatcapLight ~= false end, function() shared.M64MatcapLight = not (shared.M64MatcapLight ~= false) end, nil, function()
-                    return (shared.M64MatcapLight ~= false) and "Matcap body light: ON  (a small light on Mario: he lights up even in the dark; it only reaches a few studs)" or "Matcap body light: OFF"
+                    return (shared.M64MatcapLight ~= false) and "Matcap body light: ON  (a headlight from your camera, only as wide as Mario, on your screen only)" or "Matcap body light: OFF"
                 end },
                 { "Neon Mario (no matcap)", function() return shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0 end, function() if shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0 then shared.M64NeonOnly = false else shared.M64NeonOnly = true; shared.M64Matcap = 1 end end, nil, function()
                     return (shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0) and "Neon Mario: ON  (his normal look, Neon material, no matcap shading, no light touches him)" or "Neon Mario: OFF"
