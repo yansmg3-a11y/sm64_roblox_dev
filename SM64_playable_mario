@@ -1,4 +1,4 @@
-shared.M64Build = "20261229-138" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20261229-139" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -11621,11 +11621,36 @@ end
                     end
                     g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or ((shared.M64MatcapSee ~= nil) and (math.clamp(tonumber(shared.M64MatcapSee) or 0, 0, 100) / 100) or (tonumber(shared.M64LitLayer) or 0.01)) -- default = the SAME as the eye / M glow layers; "Matcap see-through %" makes it more see-through
                 end
+                -- MATCAP BODY LIGHT: the body glow layer brightens when a light is near, so Mario carries his own small light while matcap is on.
+                -- It hangs just above him (a light INSIDE the mesh could not light its outside), short range, no shadows: it lights him and only what is right next to him,
+                -- and Neon does not care about lights, so it never breaks the matcap look. Off: shared.M64MatcapLight = false. Strength: shared.M64MatcapLightPower (default 2), reach: shared.M64MatcapLightRange (default 7).
+                local mcLight
+                local function lightSync(on)
+                    if on and shared.M64MatcapLight ~= false then
+                        if not (mcLight and mcLight.Parent) then
+                            local hrp = character:FindFirstChild("HumanoidRootPart")
+                            if hrp then
+                                local at = Instance.new("Attachment"); at.Name = "M64_McLightAt"; at.Position = Vector3.new(0, 3.2, 0); at.Parent = hrp
+                                local pl = Instance.new("PointLight"); pl.Name = "M64_McLight"; pl.Shadows = false; pl.Color = Color3.new(1, 1, 1); pl.Parent = at
+                                mcLight = pl
+                            end
+                        end
+                        if mcLight then
+                            mcLight.Brightness = tonumber(shared.M64MatcapLightPower) or 2
+                            mcLight.Range = tonumber(shared.M64MatcapLightRange) or 7
+                            mcLight.Enabled = true
+                        end
+                    elseif mcLight then
+                        local at = mcLight.Parent; mcLight = nil
+                        if at and at.Parent then at:Destroy() end
+                    end
+                end
                 function _M.matcapRelease() -- everything back to normal (also called before Metal Mario saves the look)
                     told = false
                     extra = {}; nextScan = 0
                     for d in pairs(saved) do unNeon(d) end
                     for ref in pairs(flatRefs) do pcall(unflat, ref) end
+                    pcall(lightSync, false)
                     for _, g in pairs(glowOv) do pcall(function() g.ov:Destroy() end) end
                     table.clear(glowOv)
                     for ref in pairs(used) do whiten(ref) end
@@ -11645,6 +11670,7 @@ end
                             _M.mcSpec = nil
                         end
                     end)
+                    pcall(lightSync, mode > 0)
                     local lvIdx = tonumber(shared.M64MatcapLevel) or 4
                     local now = (shared.M64NeonOnly == true) and NEONLEVEL or ((lvIdx == 4) and pctLevel(tonumber(shared.M64MatcapPct) or 50) or (LEVELS[lvIdx] or LEVELS[4]))
                     if now ~= level then -- brightness changed: paint everything again
@@ -13881,6 +13907,9 @@ end
                 { "Metal Cap (M)", function() return FXS.metal end, function() setMetal(not FXS.metal) end },
                 { "  Metal: HD texture", function() return opts.metalHD == true end, function() opts.metalHD = not (opts.metalHD == true); shared.M64MetalMirror = false; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return opts.metalHD == true and "Metal texture:  HD" or "Metal texture:  SM64  (low-res, default)" end },
                 { "  Metal: Reflecting look", function() return shared.M64MetalMirror == true end, function() shared.M64MetalMirror = shared.M64MetalMirror ~= true; if _M.reapplyMetal then _M.reapplyMetal() end end, nil, function() return shared.M64MetalMirror == true and "Metal Mario:  MIRROR  (reflects the sky of the game)" or "Metal Mario:  TEXTURE  (SM64 or HD, default)" end },
+                { "Matcap body light", function() return shared.M64MatcapLight ~= false end, function() shared.M64MatcapLight = not (shared.M64MatcapLight ~= false) end, nil, function()
+                    return (shared.M64MatcapLight ~= false) and "Matcap body light: ON  (a small light on Mario: he lights up even in the dark; it only reaches a few studs)" or "Matcap body light: OFF"
+                end },
                 { "Neon Mario (no matcap)", function() return shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0 end, function() if shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0 then shared.M64NeonOnly = false else shared.M64NeonOnly = true; shared.M64Matcap = 1 end end, nil, function()
                     return (shared.M64NeonOnly == true and (tonumber(shared.M64Matcap) or 0) > 0) and "Neon Mario: ON  (his normal look, Neon material, no matcap shading, no light touches him)" or "Neon Mario: OFF"
                 end },
@@ -14481,7 +14510,7 @@ end
                             "N64 Controller Display" },
                         Other = { "SM64 HUD (lives, coins, stars)", "Power Meter", "Skull Death Wipe", "SM64 Light", "Light Follows Cam", "2D Skybox",
                             "Side Bars", "SM64 Textures (test)", "Lakitu Cam" },
-                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)", "TAS Bot (freerun)", "Neon Mario (no matcap)", "Matcap lighting (test)" },
+                        Extra = { "Wing Cap (X)", "Metal Cap (M)", "BLJ anywhere cheat", "BLJ speed", "Glitch", "Ragdoll (tap, or type /ragdoll)", "TAS Bot (freerun)", "Neon Mario (no matcap)", "Matcap body light", "Matcap lighting (test)" },
                     }) do
                     for _, n in ipairs(names) do CAT_MAP[n] = cat end
                 end
