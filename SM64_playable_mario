@@ -1,4 +1,4 @@
-shared.M64Build = "20270102-151" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20270102-152" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -9915,6 +9915,7 @@ end
             end
             if m.action == m.X.BRAKING_STOP then _M.sleeping = false end
             _M.sleeping = m.action == m.X.SLEEPING
+            if m.pounded then _M.poundHit = true end -- ground pound impact, played by the effects code
             for _, snd in ipairs(m.sounds) do
                 if snd == "step" then R.stepped = true
                 elseif snd == "longjump" then -- every long jump of a BLJ starts the voice again and cuts the last one, like the game
@@ -15766,16 +15767,22 @@ end
                 else
                     FXS.wasGliding = false
                 end
-                if grounded and not prevGround then
-                    local fall = -minVy
+                local live = _M.RETRO and _M.RETRO.live
+                local slam = (live and _M.poundHit) or (not live and grounded and not prevGround and lastAirState == "GroundPound")
+                _M.poundHit = nil
+                if slam then
                     minVy = 0
-                    _M.stepBlock = os.clock() + 0.35 -- no footstep on top of the landing sound
-                    if lastAirState == "GroundPound" then
+                    _M.slamT = os.clock()
+                    _M.stepBlock = os.clock() + 0.35
                         ring(feet + Vector3.new(0, 0.2, 0), 16, 20, 2.2)
                         puff(feet, 10, 10, 2)
                         stars(feet + Vector3.new(0, 0.5, 0), 14, 16, 1.3)
                         if opts.sound and not _M.STEPS.sfx("gp", 1.4) then local t = (GPLAND.SoundId ~= "" and GPLAND or THUD):Clone(); t.Parent = root; t:Play(); Debris:AddItem(t, 3) end
-                    elseif lastAirState == "TripleJump" then
+                elseif grounded and not prevGround and os.clock() - (_M.slamT or -9) > 0.35 then
+                    local fall = -minVy
+                    minVy = 0
+                    _M.stepBlock = os.clock() + 0.35 -- no footstep on top of the landing sound
+                    if lastAirState == "TripleJump" then
                         sfx("tripleland")
                         puff(feet, 8, 9, 1.8)
                         if not _M.STEPS.sfx("land", 1.2) then playStep(stepSound(), 80, 92, 1) end
