@@ -1,4 +1,4 @@
-shared.M64Build = "20270101-148" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
+shared.M64Build = "20270102-149" -- version tag: UPDATE SCRIPT compares this with the one in the GitHub file (change it whenever you publish a new version)
 -- The Minecraft Steve script sets shared.M64RenderOnly before it runs this file: then other Mario players are drawn and nothing else happens
 -- (this player stays Steve, no menu, no camera, nothing is sent).
 local RENDER_ONLY = shared.M64RenderOnly == true
@@ -5107,8 +5107,40 @@ _M.RB64 = {
         table.clear(_M.origSize)
         if _M.avatarUnsquash then _M.avatarUnsquash() end
     end
+    -- STATIC FIT: his pieces and his joints must be the same scale, or he comes apart (floating head, loose hips and arms).
+    -- Every frame both are checked against his model data at the CURRENT size and put back if something moved one without the other.
+    function _M.fitStatic()
+        local sq = _M.squash
+        if CFG.GL.on or (sq and (sq.sx ~= 1 or sq.sy ~= 1)) then return end -- squashed / glitch effects change sizes on purpose
+        local worst
+        for j, name in ipairs(ROT) do
+            local p, part = _M.meshByBone[name], piece[name]
+            local grow = (_M.bigG and _M.bigG.k[name]) or 1 -- the big punch fist / kick foot
+            if p and part then
+                local want = p.size * S * grow
+                if (part.Size - want).Magnitude > want.Magnitude * 0.02 then
+                    worst = worst or (part.Size.Magnitude / want.Magnitude)
+                    part.Size = want
+                end
+            end
+            nodeT[j] = (_M.NODE_T[name] or Vector3.zero) * S
+            local c = p and p.c * S or Vector3.zero
+            if grow == 1 and (center[name] - c).Magnitude > 0.002 * S then
+                center[name] = c
+                motors[j].C1 = CFrame.new(-c)
+                for k, child in ipairs(ROT) do
+                    if _M.PARENT[child] == name then baseC0[k] = CFrame.new(-c); motors[k].C0 = baseC0[k] end
+                end
+            end
+        end
+        if worst and not _M.fitWarned then
+            _M.fitWarned = true
+            warn(("[Mario64] Static's pieces were %d%% of their right size - fixed"):format(math.floor(worst * 100 + 0.5)))
+        end
+    end
     local poseConn
     poseConn = RunService.PostSimulation:Connect(function(dt)
+            if PK.static then pcall(_M.fitStatic) end
             if true then
                 local okk, e = pcall(applyPose, dt)
                 if not okk then poseConn:Disconnect(); reportError("animation error: " .. tostring(e)) end
@@ -11660,7 +11692,43 @@ end
                     if not used[ref] then return end
                     used[ref] = nil
                     pcall(function() for _, id in ipairs(ref.mcIds) do ref.em:SetColor(id, WHITE) end end)
-                    ref.mcX, ref.mcY = nil, nil
+                    ref.mcX, ref.mcY, ref.mcLast = nil, nil, nil
+                end
+                -- LAG FIX: the brightness curve is worked out once per level (not once per point per frame), in steps of 4 of 255,
+                -- and a point is only re-coloured when its step really changes. At most PAINT points change per update.
+                local lut, lutFor = {}, nil
+                local function buildLut(lv)
+                    lutFor = lv
+                    for g = 0, 255 do
+                        local b = (255 * lv[1] + g * (1 - lv[1])) / 255
+                        if lv[4] then b = b ^ lv[4] end
+                        local v = math.floor(b * (lv[3] or 1) * 255 + 0.5)
+                        lut[g] = math.clamp(math.floor(v / 4 + 0.5) * 4, 0, 255)
+                    end
+                end
+                local nextPaint = 0
+                local function paint(ref, x, y)
+                    ref.mcIds = ref.mcIds or prepare(ref)
+                    used[ref] = true
+                    ref.mcX, ref.mcY = x, y
+                    local em, ids = ref.em, ref.mcIds
+                    local last = ref.mcLast
+                    if not last then last = {}; ref.mcLast = last end
+                    local x1, x2, x3, y1, y2, y3 = x.X * 57.15, x.Y * 57.15, x.Z * 57.15, y.X * 57.15, y.Y * 57.15, y.Z * 57.15 -- 0.45 * 127
+                    local wrote = 0
+                    for i, e in ipairs(ref.env) do
+                        local n = e[2]
+                        local nx, ny, nz = n.X, n.Y, n.Z
+                        local px = math.clamp(math.floor(64 + x1 * nx + x2 * ny + x3 * nz), 0, 127)
+                        local py = math.clamp(math.floor(64 - (y1 * nx + y2 * ny + y3 * nz)), 0, 127)
+                        local v = lut[buffer.readu8(sphere, py * 128 + px)]
+                        if last[i] ~= v then
+                            last[i] = v
+                            em:SetColor(ids[i], shade[v])
+                            wrote += 1
+                        end
+                    end
+                    return wrote
                 end
                 local function unNeon(d)
                     local o = saved[d]
@@ -11714,7 +11782,7 @@ end
                         ref.mcNdir = nil
                     end
                     local nl = d.CFrame.Rotation:VectorToObjectSpace(_M.mcNormalDir or DOWN) -- "down in the world" (or, with the headlight, "towards the camera") as the mesh sees it
-                    if not ref.mcNdir or (ref.mcNdir - nl).Magnitude > 0.02 then ref.mcNdir = nl; ref.em:SetNormal(ref.mcN, nl) end
+                    if not ref.mcNdir or (ref.mcNdir - nl).Magnitude > 0.3 then ref.mcNdir = nl; ref.em:SetNormal(ref.mcN, nl) end
                 end
                 -- GLOW LAYER FOR THE WHOLE BODY (the same trick as his glowing eyes / mustache / M): a see-through copy of every body piece with an
                 -- EMISSIVE SurfaceAppearance sits on top, so the picture shines by itself and a lamp next to him, or the dark floor, can not make him
@@ -11722,7 +11790,7 @@ end
                 local glowOv, glowMask = {}, nil
                 local function glowSync(d, hide)
                     local g = glowOv[d]
-                    if shared.M64MatcapGlow == false then if g and g.ov.Parent then g.ov.Transparency = 1 end return end
+                    if shared.M64MatcapGlow == false then if g and g.ov.Parent then g.ov.Transparency = 1; g.see = nil end return end
                     if not (g and g.ov.Parent) then
                         if not glowMask then
                             local img = _M.AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
@@ -11756,6 +11824,8 @@ end
                         pcall(function() g.ov:ApplyMesh(d); g.ov.Size = d.Size * 1.002 end)
                         g.key = nil
                     end
+                    local want = d.Size * 1.002
+                    if (g.ov.Size - want).Magnitude > 0.005 then g.ov.Size = want end -- follows a size change
                     local tc = d.TextureContent
                     local obj = tc and tc.Object
                     local key = obj or d.TextureID
@@ -11763,7 +11833,8 @@ end
                         g.key = key
                         if obj then pcall(function() g.sa.ColorMapContent = tc end) else pcall(function() g.sa.ColorMap = d.TextureID end) end
                     end
-                    g.ov.Transparency = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or ((shared.M64MatcapSee ~= nil) and (math.clamp(tonumber(shared.M64MatcapSee) or 0, 0, 100) / 100) or (tonumber(shared.M64LitLayer) or 0.01)) -- default = the SAME as the eye / M glow layers; "Matcap see-through %" makes it more see-through
+                    local see = (hide or d.Transparency > 0.5 or d.LocalTransparencyModifier >= 1) and 1 or ((shared.M64MatcapSee ~= nil) and (math.clamp(tonumber(shared.M64MatcapSee) or 0, 0, 100) / 100) or (tonumber(shared.M64LitLayer) or 0.01)) -- default = the SAME as the eye / M glow layers; "Matcap see-through %" makes it more see-through
+                    if g.see ~= see then g.see = see; g.ov.Transparency = see end
                 end
                 -- MATCAP BODY LIGHT = a HEADLIGHT: one narrow spotlight that sits at your camera and points at Mario, its cone only as wide as Mario himself.
                 -- Whatever it lights is behind him from where you look, so only Mario seems lit (it is made on YOUR screen only: nobody else gets it).
@@ -11912,6 +11983,7 @@ end
                         level, partShade = now, now[2]
                         for ref in pairs(used) do ref.mcX, ref.mcY = Vector3.zero, Vector3.zero end
                     end
+                    if lutFor ~= level then buildLut(level) end
                     if mode == 0 then
                         if next(saved) or next(used) then _M.matcapRelease() end
                         return
@@ -11937,6 +12009,10 @@ end
                             local flat = Vector3.new(cl.X, 0, cl.Z)
                             if flat.Magnitude > 0.05 then view = CFrame.lookAt(Vector3.zero, flat.Unit).Rotation:Inverse() end
                         end
+                        local t = os.clock()
+                        local due = t >= nextPaint -- colours are updated at most 30 times a second
+                        if due then nextPaint = t + 1 / 31 end
+                        local queue = {}
                         for d, ref in pairs(_M.lodIsLow and _M.lowRefs or CFG.MeshRef) do
                             if ref.env and ref.faces and #ref.faces > 0 and d:IsDescendantOf(marioModel) then
                                 neon(d)
@@ -11947,22 +12023,19 @@ end
                                 elseif d.Transparency < 0.5 then
                                     local rot = view * d.CFrame.Rotation
                                     local x, y = Vector3.new(rot.XVector.X, rot.YVector.X, rot.ZVector.X), Vector3.new(rot.XVector.Y, rot.YVector.Y, rot.ZVector.Y)
-                                    if not used[ref] or (ref.mcX - x).Magnitude + (ref.mcY - y).Magnitude > 0.03 then
-                                        ref.mcIds = ref.mcIds or prepare(ref)
-                                        used[ref] = true
-                                        ref.mcX, ref.mcY = x, y
-                                        local em, ids = ref.em, ref.mcIds
-                                        for i, e in ipairs(ref.env) do
-                                            local n = e[2]
-                                            local px = math.clamp(math.floor((0.5 + x:Dot(n) * 0.45) * 127 + 0.5), 0, 127)
-                                            local py = math.clamp(math.floor((0.5 - y:Dot(n) * 0.45) * 127 + 0.5), 0, 127)
-                                            local g = buffer.readu8(sphere, py * 128 + px)
-                                            local b = (255 * level[1] + g * (1 - level[1])) / 255; if level[4] then b = b ^ level[4] end
-                                            em:SetColor(ids[i], shade[math.min(255, math.floor(b * (level[3] or 1) * 255 + 0.5))])
-                                        end
+                                    if not used[ref] then paint(ref, x, y) -- first colouring: at once
+                                    elseif due then
+                                        local off = (ref.mcX - x).Magnitude + (ref.mcY - y).Magnitude
+                                        if off > 0.06 then queue[#queue + 1] = { ref, x, y, off } end
                                     end
                                 end
                             end
+                        end
+                        table.sort(queue, function(a, b) return a[4] > b[4] end) -- the most out-of-date piece first
+                        local budget = tonumber(shared.M64MatcapBudget) or 500
+                        for _, q in ipairs(queue) do
+                            if budget <= 0 then break end -- the rest comes next update
+                            budget -= paint(q[1], q[2], q[3])
                         end
                     end)
                     pcall(function() -- ANY other part of Mario (hands, eyes, extras...) so nothing is left that a light could touch
